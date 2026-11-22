@@ -49,6 +49,7 @@ const OnboardingWizard = React.lazy(() => import('./components/OnboardingWizard'
 const PayrollManagement = React.lazy(() => import('./components/SalaryManagement'));
 const SalaryManagement = PayrollManagement;
 const PartTimeStaff = React.lazy(() => import('./components/PartTimeStaff'));
+const StaffDocuments = React.lazy(() => import('./components/StaffDocuments'));
 const KitchenMealTracker = React.lazy(() => import('./components/KitchenMealTracker'));
 const FlexPoolHub = React.lazy(() => import('./components/FlexPoolHub'));
 const OldStaffRecords = React.lazy(() => import('./components/OldStaffRecords'));
@@ -1623,6 +1624,13 @@ function App() {
         return (
           <Suspense fallback={<ComponentLoader />}>
             <KitchenMealTracker staff={filteredStaffData} attendance={filteredAttendanceData} date={new Date().toLocaleDateString('en-CA')} recordedBy={user?.email} />
+          </Suspense>
+        );
+      case 'Staff Documents':
+        if (!['admin','super_admin','manager'].includes(user?.role || '')) return null;
+        return (
+          <Suspense fallback={<ComponentLoader />}>
+            <StaffDocuments staff={filteredStaffData} createdBy={user?.email} />
           </Suspense>
         );
       case 'Face Attendance':

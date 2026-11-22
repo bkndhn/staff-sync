@@ -121,6 +121,7 @@ const ACL: Record<string, TableAcl> = {
   petty_cash_expenses:          { read: ["admin","super_admin","petty_cash_manager","manager"], write: ["admin","super_admin","petty_cash_manager","manager"] },
   // Kitchen in-charge (and managers) record who eats each meal at the staff room.
   accommodation_meals:          { read: ["admin","super_admin","manager","supervisor","floor_supervisor","kitchen_incharge"], write: ["admin","super_admin","manager","supervisor","floor_supervisor","kitchen_incharge"], locationCol: "location" },
+  staff_documents:              { read: ["admin","super_admin","manager"], write: ["admin","super_admin","manager"], locationCol: "location" },
   petty_cash_transports:        { read: ["admin","super_admin","petty_cash_manager","manager"], write: ["admin","super_admin","petty_cash_manager","manager"] },
 
   // ── Public API & webhooks (client admins only) ────────────────────────

@@ -3471,6 +3471,66 @@ export type Database = {
           },
         ]
       }
+      staff_documents: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          doc_number: string | null
+          doc_type: string
+          expiry_date: string
+          id: string
+          location: string | null
+          notes: string | null
+          staff_id: string
+          staff_name: string | null
+          tenant_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          doc_number?: string | null
+          doc_type: string
+          expiry_date: string
+          id?: string
+          location?: string | null
+          notes?: string | null
+          staff_id: string
+          staff_name?: string | null
+          tenant_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          doc_number?: string | null
+          doc_type?: string
+          expiry_date?: string
+          id?: string
+          location?: string | null
+          notes?: string | null
+          staff_id?: string
+          staff_name?: string | null
+          tenant_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_documents_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "staff_documents_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       staff_fingerprints: {
         Row: {
           created_at: string

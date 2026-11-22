@@ -14,6 +14,7 @@ import {
   staffDaySummary,
 } from "../_shared/alertSlots.ts";
 import type { MuteKind } from "../_shared/fcm.ts";
+import { shouldAlert as shouldAlertDoc, daysLeft as docDaysLeft } from "../_shared/docExpiry.ts";
 
 type Recipient = { staffId?: string | null; appUserId?: string | null };
 type Push = (r: Recipient[], p: { title: string; body: string; actionUrl?: string }, kind?: MuteKind) => Promise<number>;
@@ -180,6 +181,7 @@ export async function runAlertSchedules(admin: any, push: Push, record: RecordFn
   }
   results.push(...(await runBuiltinAlerts(admin, push, record)));
   results.push(...(await runKitchenSummaries(admin, push, record)));
+  results.push(...(await runDocExpiryAlerts(admin, push, record)));
   // Keep the run log small: drop entries older than 14 days.
   await admin.from("alert_runs").delete().lt("created_at", new Date(Date.now() - 14 * 86400_000).toISOString());
   await admin.from("builtin_alert_sends").delete().lt("created_at", new Date(Date.now() - 14 * 86400_000).toISOString());
@@ -370,6 +372,54 @@ export async function runKitchenSummaries(admin: any, push: Push, record: Record
       }
     } catch (e) {
       console.error("kitchen summary failed for tenant", tenantId, (e as Error).message);
+    }
+  }
+  return results;
+}
+
+/** Daily 09:00 document expiry alerts: one digest per manager scope, plus a personal note to each staff member. */
+export async function runDocExpiryAlerts(admin: any, push: Push, record: RecordFn) {
+  const results: any[] = [];
+  const { data: tenants } = await admin.from("tenants").select("id").limit(1000);
+  for (const t of tenants || []) {
+    const tenantId = t.id;
+    try {
+      const { data: pref } = await admin.from("notification_preferences").select("timezone").eq("tenant_id", tenantId).maybeSingle();
+      const now = localNow(pref?.timezone || "Asia/Kolkata");
+      if (now.minutes < 9 * 60 || now.minutes > 9 * 60 + 14) continue;
+      const horizon = new Date(Date.parse(now.date + "T00:00:00Z") + 31 * 86400_000).toISOString().slice(0, 10);
+      const { data: docs } = await admin.from("staff_documents").select("staff_id, staff_name, location, doc_type, expiry_date")
+        .eq("tenant_id", tenantId).lte("expiry_date", horizon).limit(5000);
+      const due = (docs || []).filter((d: any) => shouldAlertDoc(d.expiry_date, now.date));
+      if (!due.length) continue;
+      const slotKey = `${now.date}@docs`;
+      const label = (d: any) => { const n = docDaysLeft(d.expiry_date, now.date); return n < 0 ? `expired ${-n}d ago` : n === 0 ? "expires today" : `in ${n}d`; };
+      const users = await managersFor(admin, tenantId, ["admin", "manager"]);
+      for (let [scope, ids] of byScope(users)) {
+        const list = due.filter((d: any) => scope === "*" || d.location === scope);
+        if (!list.length) continue;
+        const got = await claimRecipients(admin, tenantId, slotKey, ids.map((id) => `user:${id}`));
+        ids = ids.filter((id) => got.has(`user:${id}`));
+        if (!ids.length) continue;
+        const title = `📄 ${list.length} staff document${list.length > 1 ? "s" : ""} need renewal`;
+        const body = list.slice(0, 6).map((d: any) => `${d.staff_name} – ${d.doc_type} ${label(d)}`).join("\n") + (list.length > 6 ? `\n+${list.length - 6} more` : "");
+        const p = await push(ids.map((id) => ({ appUserId: id })), { title, body, actionUrl: "/" }, "report");
+        await record(tenantId, "builtin_doc_expiry", "managers", ids.map((id) => ({ appUserId: id, title, message: body, type: "doc_expiry", tabId: "documents" })), p);
+        results.push({ tenant_id: tenantId, kind: "doc_expiry_managers", recipients: ids.length, pushed: p });
+      }
+      const byStaff = new Map<string, any[]>();
+      for (const d of due) byStaff.set(d.staff_id, [...(byStaff.get(d.staff_id) || []), d]);
+      const got = await claimRecipients(admin, tenantId, slotKey, [...byStaff.keys()].map((id) => `staff:${id}`));
+      for (const [staffId, list] of byStaff) {
+        if (!got.has(`staff:${staffId}`)) continue;
+        const title = "📄 Document renewal needed";
+        const body = list.map((d: any) => `${d.doc_type} ${label(d)}`).join(", ") + ". Please renew and share with HR.";
+        const p = await push([{ staffId }], { title, body, actionUrl: "/" }, "report");
+        await record(tenantId, "builtin_doc_expiry", "staff", [{ staffId, title, message: body, type: "doc_expiry", tabId: "documents" }], p);
+      }
+      results.push({ tenant_id: tenantId, kind: "doc_expiry_staff", recipients: got.size });
+    } catch (e) {
+      console.error("document expiry alerts failed for tenant", tenantId, (e as Error).message);
     }
   }
   return results;

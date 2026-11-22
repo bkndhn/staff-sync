@@ -17,3 +17,4 @@
 - Public /privacy, /terms and 404 are resolved in App.tsx before auth and staff-portal slug routing so they never fall into the slug login.
 - App code under src/ must never import from supabase/ (Vercel deploy strips it via .vercelignore history and builds frontend only); duplicate shared pure rules and guard them with a sync test.
 - Fingerprint origin validation lives in the server-only fingerprintOrigins helper and permits exact project addresses plus explicitly configured HTTPS origins, never wildcard preview domains, so live editor access does not trust other projects.
+- Staff document expiry rules live in src/utils/docExpiry.ts with an identical server copy in supabase/functions/_shared/docExpiry.ts (sync test), and alerts run from the 15-minute notifications timer claimed per day in builtin_alert_sends so nobody gets the same reminder twice.
