@@ -18,7 +18,7 @@ const mins = (t: string) => { const [h, m] = t.split(':').map(Number); return h 
 
 export function decideFingerPunch({ rec, nowMs, lastPunchMs, nowTime }: FingerPunchInput): FingerPunchDecision {
   if (lastPunchMs && nowMs - lastPunchMs < FP_COOLDOWN_MS) return { ok: false, reason: 'Already punched just now. Please wait.' };
-  if (rec?.status === 'Absent') return { ok: false, reason: 'Marked Absent by management.' };
+  // Marked Absent earlier but has now arrived: the first touch is a normal Clock In.
   if (!rec?.arrivalTime) return { ok: true, kind: 'in' };
   if (rec.leavingTime) return { ok: false, reason: 'Already punched IN and OUT today.' };
   if (mins(nowTime) - mins(rec.arrivalTime) < FP_MIN_SHIFT_MIN) return { ok: false, reason: `OUT allowed only ${FP_MIN_SHIFT_MIN} min after IN.` };

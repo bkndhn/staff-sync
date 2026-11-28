@@ -25,6 +25,9 @@ export interface GeofenceResult {
   subtitle: string;
   distance?: number;
   accuracy?: number;
+  /** The live fix, so the server can re-check the branch fence itself. */
+  lat?: number;
+  lng?: number;
 }
 
 export const DEFAULT_RADIUS_METERS = 100;
@@ -271,6 +274,8 @@ export async function enforcePunchLocation(target: GeofenceTarget | null | undef
       title: 'Location Verified',
       subtitle: `GPS confirmed (±${Math.round(pos.coords.accuracy)}m). No branch fence configured.`,
       accuracy: pos.coords.accuracy,
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude,
     };
   }
 
@@ -292,6 +297,8 @@ export async function enforcePunchLocation(target: GeofenceTarget | null | undef
     subtitle: `${Math.round(dist)}m from ${target.name || 'branch'} (±${Math.round(pos.coords.accuracy)}m).`,
     distance: dist,
     accuracy: pos.coords.accuracy,
+    lat: pos.coords.latitude,
+    lng: pos.coords.longitude,
   };
 }
 

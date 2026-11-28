@@ -225,7 +225,7 @@ Deno.serve(async (req) => {
           if (w.error) return json({ error: "Could not save the punch. Try again." }, 500);
           won = (w.data?.length ?? 0) > 0;
         } else if (d.kind === "in") {
-          const w = await admin.from("attendance").update({ arrival_time: time.slice(0, 5), status: "Present" })
+          const w = await admin.from("attendance").update({ arrival_time: time.slice(0, 5), status: "Present", attendance_value: 1, is_uninformed: false })
             .eq("id", rec!.id).is("arrival_time", null).select("id");
           if (w.error) return json({ error: "Could not save the punch. Try again." }, 500);
           won = (w.data?.length ?? 0) > 0;

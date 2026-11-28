@@ -44,6 +44,9 @@ const C = {
   emerald:    '#059669',
 };
 
+/** Events worth a second look when checking for misuse. */
+const SUSPICIOUS_ACTIONS = ['bank_details_changed', 'attendance_backdated_edit', 'record_delete', 'absent_then_arrived', 'punch_blocked_outside', 'payroll_reopened', 'fingerprint_misuse'];
+
 export const AuditLogViewer: React.FC<{ currentUserEmail: string }> = ({ currentUserEmail }) => {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,7 +105,8 @@ export const AuditLogViewer: React.FC<{ currentUserEmail: string }> = ({ current
       log.details.toLowerCase().includes(searchTerm.toLowerCase()) ||
       log.performedBy.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (log.staffName && log.staffName.toLowerCase().includes(searchTerm.toLowerCase()));
-    const matchesAction = selectedAction === 'all' || log.action === selectedAction;
+    const matchesAction = selectedAction === 'all'
+      || (selectedAction === 'suspicious' ? SUSPICIOUS_ACTIONS.includes(log.action as string) : log.action === selectedAction);
     return matchesSearch && matchesAction;
   });
 
@@ -115,6 +119,13 @@ export const AuditLogViewer: React.FC<{ currentUserEmail: string }> = ({ current
       staff_delete:        { bg: 'rgba(248,113,113,0.12)', border: 'rgba(248,113,113,0.3)', color: C.rose,  label: 'Staff Removed' },
       bulk_update:         { bg: C.purpleBg, border: C.purpleBdr, color: C.purple, label: 'Bulk Action' },
       settings_update:     { bg: 'rgba(129,140,248,0.12)', border: 'rgba(129,140,248,0.3)', color: '#818cf8', label: 'Settings Update' },
+      bank_details_changed:      { bg: 'rgba(248,113,113,0.12)', border: 'rgba(248,113,113,0.3)', color: C.rose,  label: 'Bank Details Changed' },
+      attendance_backdated_edit: { bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.3)', color: C.amber, label: 'Past Attendance Edited' },
+      record_delete:             { bg: 'rgba(248,113,113,0.12)', border: 'rgba(248,113,113,0.3)', color: C.rose,  label: 'Record Deleted' },
+      absent_then_arrived:       { bg: 'rgba(96,165,250,0.12)', border: 'rgba(96,165,250,0.3)', color: C.blue,    label: 'Absent, Then Arrived' },
+      punch_blocked_outside:     { bg: 'rgba(248,113,113,0.12)', border: 'rgba(248,113,113,0.3)', color: C.rose,  label: 'Punch Outside Branch' },
+      record_update:             { bg: 'rgba(100,116,139,0.12)', border: 'rgba(100,116,139,0.3)', color: C.textMuted, label: 'Record Changed' },
+      record_insert:             { bg: 'rgba(100,116,139,0.12)', border: 'rgba(100,116,139,0.3)', color: C.textMuted, label: 'Record Added' },
     };
     const cfg = map[action] || { bg: 'rgba(100,116,139,0.12)', border: 'rgba(100,116,139,0.3)', color: C.textMuted, label: action };
     return (
@@ -233,6 +244,11 @@ export const AuditLogViewer: React.FC<{ currentUserEmail: string }> = ({ current
               }}
             >
               <option value="all" style={{ background: C.bgCard, color: C.text }}>All Event Types</option>
+              <option value="suspicious" style={{ background: C.bgCard, color: C.text }}>⚠ Needs a look</option>
+              <option value="bank_details_changed" style={{ background: C.bgCard, color: C.text }}>Bank Details Changed</option>
+              <option value="attendance_backdated_edit" style={{ background: C.bgCard, color: C.text }}>Past Attendance Edited</option>
+              <option value="record_delete" style={{ background: C.bgCard, color: C.text }}>Record Deleted</option>
+              <option value="absent_then_arrived" style={{ background: C.bgCard, color: C.text }}>Absent, Then Arrived</option>
               <option value="attendance_override" style={{ background: C.bgCard, color: C.text }}>Attendance Override</option>
               <option value="salary_edit" style={{ background: C.bgCard, color: C.text }}>Payroll Edit</option>
               <option value="staff_update" style={{ background: C.bgCard, color: C.text }}>Staff Update</option>

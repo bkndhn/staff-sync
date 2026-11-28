@@ -26,6 +26,7 @@ import YearlyAttendanceSummary from './YearlyAttendanceSummary';
 import QRAttendanceScanner from './QRAttendanceScanner';
 import { punchEventService } from '../services/punchEventService';
 import { attendanceService } from '../services/attendanceService';
+import { decideSelfPunch } from '../utils/selfPunch';
 import { DEFAULT_SHIFT_WINDOWS, parseHHMM } from '../services/shiftService';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -49,6 +50,7 @@ import { PayslipsTab } from './portal/PayslipsTab';
 import { ExpensesTab } from './portal/ExpensesTab';
 import { TaxDeclarationTab } from './portal/TaxDeclarationTab';
 import StaffHomeHero from './portal/StaffHomeHero';
+import WeekoffSwapCard from './portal/WeekoffSwapCard';
 import { NotificationPanel } from './portal/NotificationPanel';
 import { localDateKey, localTimeKey } from '../lib/localDate';
 import { serverNow, syncServerTime } from '../lib/serverTime';
@@ -62,10 +64,16 @@ interface StaffPortalProps {
   allStaff: Staff[];
 }
 
-const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance, salaryHikes, advances, allStaff }) => {
+const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance: attendanceProp, salaryHikes, advances, allStaff }) => {
   const [activeSection, setActiveSection] = useState<'overview' | 'attendance' | 'yearly' | 'salary' | 'hikes' | 'leave' | 'face' | 'grievances' | 'disbursements' | 'loans' | 'documents' | 'payslips' | 'expenses' | 'tax'>('overview');
   const [showMoreSections, setShowMoreSections] = useState(false);
   const [localPunchRec, setLocalPunchRec] = useState<Attendance | null>(null);
+  // Today's saved punch shows on every card at once, before the next full refresh.
+  const attendance = useMemo(() => {
+    if (!localPunchRec) return attendanceProp;
+    const same = (a: Attendance) => a.date === localPunchRec.date && a.staffId === localPunchRec.staffId && !a.isPartTime;
+    return [localPunchRec, ...attendanceProp.filter(a => !same(a))];
+  }, [attendanceProp, localPunchRec]);
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [showRegularization, setShowRegularization] = useState(false);
   const [regularizationDate, setRegularizationDate] = useState('');
@@ -255,6 +263,7 @@ const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance, salaryHike
 
   const handleQRScanSuccess = async (payload: any): Promise<import('./QRAttendanceScanner').ScanConfirmation> => {
     try {
+      let fix: { lat?: number; lng?: number; accuracy?: number } = {};
       // 1. Location gate (permission + live fix + anti-spoof + branch fence)
       try {
         const { locationService } = await import('../services/locationService');
@@ -283,6 +292,7 @@ const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance, salaryHike
         if (!verdict.ok) {
           return { ok: false, title: verdict.title, subtitle: verdict.subtitle };
         }
+        fix = { lat: verdict.lat, lng: verdict.lng, accuracy: verdict.accuracy };
       } catch (err: any) {
         return {
           ok: false,
@@ -302,35 +312,11 @@ const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance, salaryHike
       const todayRecord = (localPunchRec && localPunchRec.date === today ? localPunchRec : null)
         || attendance.find(a => a.date === today && a.staffId === staff.id && !a.isPartTime);
 
-      const hasIn  = !!(todayRecord?.arrivalTime);
-      const hasBreakOut = !!(todayRecord?.breakTimeOut);
-      const hasBreakIn = !!(todayRecord?.breakTimeIn);
-      const hasOut = !!(todayRecord?.leavingTime);
-
-      if (hasIn && hasOut) {
-        return {
-          ok: false,
-          title: staff.name,
-          subtitle: `Already IN ${todayRecord!.arrivalTime?.substring(0,5)} & OUT ${todayRecord!.leavingTime?.substring(0,5)} today`
-        };
-      }
-
-      // Block any punch if marked Absent manually
-      if (todayRecord && todayRecord.status === 'Absent') {
-        return {
-          ok: false,
-          title: 'Access Denied',
-          subtitle: 'You have been marked Absent for today by management.'
-        };
-      }
-
-      // Payload.kind will tell us what button the user clicked
-      const kind: 'in' | 'break_out' | 'break_in' | 'out' = payload.kind || (hasIn ? 'out' : 'in');
-      // Order guard: never write OUT/break without an IN, or a second IN on the same day.
-      if (kind !== 'in' && !hasIn) return { ok: false, title: 'Clock In first', subtitle: 'You have no Clock In for today yet.' };
-      if (kind === 'in' && hasIn) return { ok: false, title: 'Already clocked in', subtitle: `You clocked in at ${todayRecord!.arrivalTime?.substring(0,5)}.` };
-      if (kind === 'break_in' && !hasBreakOut) return { ok: false, title: 'No break started', subtitle: 'Tap Take Break first.' };
-      if (kind === 'out' && hasBreakOut && !hasBreakIn) return { ok: false, title: 'End your break first', subtitle: 'Tap End Break before clocking out.' };
+      // Same rules the server uses; checked here first only for a fast answer.
+      // Staff marked Absent earlier may still Clock In when they arrive.
+      const kind: 'in' | 'break_out' | 'break_in' | 'out' = payload.kind || (todayRecord?.arrivalTime ? 'out' : 'in');
+      const pre = decideSelfPunch(todayRecord, kind, Date.now());
+      if (!pre.ok) return { ok: false, title: pre.title, subtitle: pre.reason };
       const arrivalTime = kind === 'in' ? nowTime : todayRecord?.arrivalTime;
       const leavingTime = kind === 'out' ? nowTime : todayRecord?.leavingTime;
       const breakTimeOut = kind === 'break_out' ? nowTime : todayRecord?.breakTimeOut;
@@ -362,53 +348,28 @@ const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance, salaryHike
         console.error('Error resolving rules in StaffPortal self-punch:', err);
       }
 
-      let saved: Attendance;
-      if (kind === 'in') {
-        saved = await attendanceService.upsert({
-          staffId: staff.id,
-          staffName: staff.name,
-          location: staff.location,
-          date: today,
-          status: autoStatus as any,
-          attendanceValue: autoValue,
-          isSunday: isSunday(today),
-          isPartTime: false,
-          arrivalTime: nowTime,
-          appliedRuleType,
-          appliedRuleDetails,
-        } as any);
-      } else {
-        saved = await attendanceService.upsert({
-          ...todayRecord!,
-          leavingTime,
-          breakTimeOut,
-          breakTimeIn,
-          status: autoStatus as any,
-          attendanceValue: autoValue,
-          appliedRuleType,
-          appliedRuleDetails,
-        } as any);
-      }
-
-      setLocalPunchRec({ ...(todayRecord || {}), ...saved, date: today, staffId: staff.id } as Attendance);
-      await punchEventService.insert({
-        staffId: staff.id,
-        staffName: staff.name,
-        location: payload.loc || staff.location,
-        date: today,
-        eventTime: nowTime,
-        kind: kind === 'break_out' || kind === 'out' ? 'out' : 'in',
-        source: 'web_portal',
-        deviceLabel: 'Staff Mobile Device'
+      const result = await attendanceService.selfPunch({
+        kind, ...fix,
+        suggestion: {
+          staffId: staff.id, staffName: staff.name, location: staff.location, date: today,
+          isPartTime: false, isSunday: isSunday(today),
+          arrivalTime, leavingTime, breakTimeOut, breakTimeIn,
+          status: autoStatus as any, attendanceValue: autoValue,
+          appliedRuleType: appliedRuleType as any, appliedRuleDetails,
+        } as any,
       });
+      if (!result.ok) return { ok: false, title: result.title, subtitle: result.error };
 
+      // Show the saved record straight away (no reload needed).
+      setLocalPunchRec({ ...(todayRecord || {}), ...result.record, date: today, staffId: staff.id } as Attendance);
+      const at = result.time.substring(0, 5);
       return {
         ok: true,
         title: staff.name,
-        subtitle: kind === 'in' ? `Clocked IN at ${nowTime.substring(0,5)}` :
-                  kind === 'break_out' ? `Started Break at ${nowTime.substring(0,5)}` :
-                  kind === 'break_in' ? `Ended Break at ${nowTime.substring(0,5)}` :
-                  `Clocked OUT at ${nowTime.substring(0,5)}`
+        subtitle: kind === 'in' ? (result.wasAbsent ? `Clocked IN at ${at}. You were marked absent earlier; your manager can see you arrived.` : `Clocked IN at ${at}`) :
+                  kind === 'break_out' ? `Started Break at ${at}` :
+                  kind === 'break_in' ? `Ended Break at ${at}` :
+                  `Clocked OUT at ${at}`
       };
     } catch (err: any) {
       return { ok: false, title: 'Failed to record punch', subtitle: err?.message || 'Try again.' };
@@ -1005,12 +966,13 @@ const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance, salaryHike
                   
                   {/* Punch Action Buttons */}
                   <div className="flex gap-2 w-full sm:w-auto sm:ml-auto">
-                     {todayRec?.status === 'Absent' ? (
-                        <div className="px-4 py-2 text-sm text-white font-semibold border border-white/30 bg-red-600/80 rounded-xl flex items-center justify-center">
-                          Marked Absent by Management
-                        </div>
-                     ) : (
+                     {(
                         <>
+                           {!hasIn && todayRec?.status === 'Absent' && (
+                              <span className="self-center rounded-xl border border-white/30 bg-white/15 px-3 py-2 text-xs font-semibold text-white">
+                                Marked absent · Clock In if you are here
+                              </span>
+                           )}
                            {!hasIn && (
                               <button onClick={() => handleWebPunch('in')} disabled={!!punchingStatus} className="rounded-xl bg-white px-5 py-2.5 text-sm font-bold text-slate-900 zh-ink shadow w-full sm:w-auto whitespace-nowrap active:scale-95 transition disabled:opacity-60">
                                  {punchingStatus || 'Clock In'}
@@ -1956,6 +1918,8 @@ const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance, salaryHike
           </div>
 
 
+
+          {!isLeftStaff && <WeekoffSwapCard staffId={staff.id} />}
 
           {/* Leave Form Modal */}
           {showLeaveForm && (

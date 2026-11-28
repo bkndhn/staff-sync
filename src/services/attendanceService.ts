@@ -80,6 +80,35 @@ export const attendanceService = {
     return data.map((d: any) => this.mapFromDatabase(d));
   },
 
+  /**
+   * Staff phone punch. The server sets the time, checks the order and the branch
+   * fence, and writes both the day record and the punch entry. The phone only
+   * suggests the status from the branch rules.
+   */
+  async selfPunch(input: {
+    kind: 'in' | 'break_out' | 'break_in' | 'out';
+    lat?: number; lng?: number; accuracy?: number;
+    suggestion: Partial<Attendance>;
+  }): Promise<{ ok: true; record: Attendance; time: string; wasAbsent: boolean } | { ok: false; title: string; error: string }> {
+    if (!navigator.onLine) {
+      return { ok: false, title: 'No internet', error: 'Connect to the internet to punch. Phone punches are checked by the server.' };
+    }
+    const rule = applyHoursRuleTo(input.suggestion as any, await loadHoursRule()) as any;
+    const { data, error } = await dataApi.action<any>('self_punch', {
+      values: {
+        kind: input.kind, lat: input.lat, lng: input.lng, accuracy: input.accuracy,
+        status: rule.status, attendance_value: rule.attendanceValue,
+        applied_rule_type: rule.appliedRuleType, applied_rule_details: rule.appliedRuleDetails,
+      },
+    });
+    if (error || !data?.ok || !data?.record) {
+      return { ok: false, title: 'Punch not saved', error: error?.message || 'Try again.' };
+    }
+    const record = this.mapFromDatabase(data.record);
+    notifyPunctuality(record);
+    return { ok: true, record, time: String(data.time), wasAbsent: !!data.wasAbsent };
+  },
+
   /** Upsert attendance record with automatic Offline Queue fallback */
   async upsert(attendance: Omit<Attendance, 'id'>): Promise<Attendance> {
     // One rule for every source (manual, kiosk, portal, biometric, offline replay).

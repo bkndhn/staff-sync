@@ -3,6 +3,7 @@ import { Calendar, Check, X, Clock, MessageSquare, FileText, Search, Filter } fr
 import { leaveService, LeaveRequest } from '../services/leaveService';
 import { staffService } from '../services/staffService';
 import LeaveTimeline from './LeaveTimeline';
+import WeekoffSwapPanel from './WeekoffSwapPanel';
 import { StatTile, EmptyState, ErrorState } from './ui/PageShell';
 import { SkeletonList } from './ui/Skeleton';
 
@@ -195,6 +196,8 @@ const LeaveManagement: React.FC<LeaveManagementProps> = ({ userRole, userLocatio
         </div>
         <div className="zh-hero-orb" aria-hidden />
       </section>
+
+      {userRole !== 'statutory_admin' && <WeekoffSwapPanel canDecide={userRole === 'admin' || userRole === 'manager'} />}
 
       {/* Stats Overview */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">

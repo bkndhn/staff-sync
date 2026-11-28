@@ -36,7 +36,7 @@ const invalidateSession = (message: string) => {
 
 interface BuilderState {
   table: string;
-  op: "select" | "insert" | "update" | "upsert" | "delete" | "qr_sign" | "qr_verify";
+  op: "select" | "insert" | "update" | "upsert" | "delete" | "qr_sign" | "qr_verify" | "self_punch";
   columns?: string;
   [extra: string]: unknown;
   filters: Filter[];
@@ -188,7 +188,7 @@ class TableRef {
 export const dataApi = {
   from(table: string) { return new TableRef(table); },
   /** Server-side action (e.g. QR signing) that is not tied to a table. */
-  action<T = any>(op: "qr_sign" | "qr_verify", extra: Record<string, unknown>) {
+  action<T = any>(op: "qr_sign" | "qr_verify" | "self_punch", extra: Record<string, unknown>) {
     return new QueryBuilder<T>({ table: "", op, filters: [], ...extra });
   },
 };

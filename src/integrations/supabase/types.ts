@@ -781,7 +781,7 @@ export type Database = {
           before?: Json | null
           changes?: Json | null
           details: string
-          id: string
+          id?: string
           metadata?: Json
           performed_by: string
           staff_id?: string | null
@@ -4138,6 +4138,65 @@ export type Database = {
           },
         ]
       }
+      weekoff_swap_requests: {
+        Row: {
+          created_at: string
+          id: string
+          location: string | null
+          manager_comment: string | null
+          off_date: string
+          reason: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          staff_id: string
+          staff_name: string | null
+          status: string
+          tenant_id: string | null
+          updated_at: string
+          work_date: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          location?: string | null
+          manager_comment?: string | null
+          off_date: string
+          reason?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          staff_id: string
+          staff_name?: string | null
+          status?: string
+          tenant_id?: string | null
+          updated_at?: string
+          work_date: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          location?: string | null
+          manager_comment?: string | null
+          off_date?: string
+          reason?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          staff_id?: string
+          staff_name?: string | null
+          status?: string
+          tenant_id?: string | null
+          updated_at?: string
+          work_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "weekoff_swap_requests_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workflow_configs: {
         Row: {
           created_at: string | null
@@ -4222,6 +4281,7 @@ export type Database = {
       }
     }
     Functions: {
+      mask_last4: { Args: { v: Json }; Returns: Json }
       update_tenant_slug: {
         Args: { p_new_slug: string; p_tenant_id: string }
         Returns: boolean

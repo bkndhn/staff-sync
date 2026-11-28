@@ -11,6 +11,7 @@
 // op ∈ 'select' | 'insert' | 'update' | 'upsert' | 'delete'
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { handleSelfPunch } from "./selfPunch.ts";
 import {
   evaluateLoanDelete,
   evaluateLoanUpdate,
@@ -36,7 +37,7 @@ const corsHeaders = {
 //                    'location_id')
 // ---------------------------------------------------------------------------
 type Role = "admin" | "manager" | "staff" | "statutory_admin" | "supervisor" | "floor_supervisor" | "super_admin" | "petty_cash_manager" | "kitchen_incharge";
-type Op = "select" | "insert" | "update" | "upsert" | "delete" | "qr_sign" | "qr_verify" | "server_time";
+type Op = "select" | "insert" | "update" | "upsert" | "delete" | "qr_sign" | "qr_verify" | "server_time" | "self_punch";
 
 interface TableAcl {
   read: Role[];
@@ -121,6 +122,7 @@ const ACL: Record<string, TableAcl> = {
   petty_cash_expenses:          { read: ["admin","super_admin","petty_cash_manager","manager"], write: ["admin","super_admin","petty_cash_manager","manager"] },
   // Kitchen in-charge (and managers) record who eats each meal at the staff room.
   accommodation_meals:          { read: ["admin","super_admin","manager","supervisor","floor_supervisor","kitchen_incharge"], write: ["admin","super_admin","manager","supervisor","floor_supervisor","kitchen_incharge"], locationCol: "location" },
+  weekoff_swap_requests:        { read: ["admin","super_admin","manager","supervisor","floor_supervisor","staff"], write: ["admin","super_admin","manager","staff"], locationCol: "location", staffIdCol: "staff_id" },
   staff_documents:              { read: ["admin","super_admin","manager"], write: ["admin","super_admin","manager"], locationCol: "location" },
   petty_cash_transports:        { read: ["admin","super_admin","petty_cash_manager","manager"], write: ["admin","super_admin","petty_cash_manager","manager"] },
 
@@ -313,7 +315,7 @@ Deno.serve(async (req) => {
         { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    const isQrOp = body?.op === ("qr_sign" as Op) || body?.op === ("qr_verify" as Op);
+    const isQrOp = body?.op === ("qr_sign" as Op) || body?.op === ("qr_verify" as Op) || body?.op === ("self_punch" as Op);
     if (!isQrOp && (!body?.table || !body?.op)) {
       return new Response(JSON.stringify({ error: "table and op are required" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -417,6 +419,11 @@ Deno.serve(async (req) => {
     const role = (user.role as Role) ?? "staff";
 
     // ── Attendance QR codes: signed and verified server-side only ─────────────
+    // ── Staff phone punch: time, order and identity decided on the server ──────
+    if (body.op === "self_punch") {
+      return await handleSelfPunch(admin, user, role, body, corsHeaders);
+    }
+
     if (body.op === "qr_sign" || body.op === "qr_verify") {
       const qrKey = await crypto.subtle.importKey(
         "raw",
@@ -593,6 +600,7 @@ Deno.serve(async (req) => {
       const REVIEW: Record<string, { initial: string; decided: string[]; reviewers: string[]; locked: string[] }> = {
         expense_claims: { initial: "pending", decided: ["approved", "rejected", "paid"], reviewers: ["admin", "manager", "super_admin"], locked: ["amount", "staff_id", "claim_date", "category"] },
         leave_requests: { initial: "pending", decided: ["approved", "rejected", "postponed"], reviewers: ["admin", "manager", "statutory_admin", "supervisor", "floor_supervisor", "super_admin"], locked: ["staff_id", "leave_date", "leave_end_date", "leave_type"] },
+        weekoff_swap_requests: { initial: "pending", decided: ["approved", "rejected"], reviewers: ["admin", "manager", "super_admin"], locked: ["staff_id", "work_date", "off_date", "reason"] },
         tax_declarations: { initial: "Submitted", decided: ["Approved", "Rejected"], reviewers: ["admin", "manager", "super_admin"], locked: ["staff_id", "fy"] },
       };
       const rv = REVIEW[body.table];
