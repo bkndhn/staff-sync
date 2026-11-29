@@ -46,3 +46,8 @@
 - [ ] Payroll period close/lock, admin-only reopen with reason + audit
 - [ ] Flex variable pay rates (date-range daily/weekly/monthly overrides)
 - [ ] Wider competitive feature pass
+
+## Current request
+- [ ] Absent staff arrival: verified atomic punch saving and immediate attendance refresh
+- [ ] Manager-approved weekly off swap requests
+- [ ] Stronger record safeguards with verification
