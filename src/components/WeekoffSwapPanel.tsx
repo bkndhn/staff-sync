@@ -22,8 +22,9 @@ const WeekoffSwapPanel: React.FC<{ canDecide: boolean }> = ({ canDecide }) => {
     setBusyId(id); setError(null);
     const r = await weekoffSwapService.decide(id, status, comments[id]);
     setBusyId(null);
-    if (r.error) return setError(r.error);
-    setItems(prev => prev.map(x => (x.id === id ? r.data! : x)));
+    if (r.error || !r.data) return setError(r.error || 'Could not save. Try again.');
+    const saved = r.data;
+    setItems(prev => prev.map(x => (x.id === id ? saved : x)));
   };
 
   const pending = items.filter(i => i.status === 'pending');

@@ -1,4 +1,5 @@
 import { AuditLog, AuditLogChange } from '../types';
+import { dataApi } from '../lib/dataApi';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 const STORAGE_KEY = 'staff_sync_audit_logs';
@@ -40,7 +41,7 @@ export const auditLogService = {
   async getLogs(): Promise<AuditLog[]> {
     if (isSupabaseConfigured) {
       try {
-        const { data, error } = await (supabase as any)
+        const { data, error } = await dataApi
           .from('audit_logs')
           .select('*')
           .order('timestamp', { ascending: false })
@@ -55,7 +56,7 @@ export const auditLogService = {
             details: d.details,
             performedBy: d.performed_by,
             timestamp: d.timestamp,
-            changes: d.changes ?? undefined,
+            changes: d.changes ?? ((d.before || d.after) ? diffObjects(d.before, d.after) : undefined),
             before: d.before ?? undefined,
             after: d.after ?? undefined,
           }));

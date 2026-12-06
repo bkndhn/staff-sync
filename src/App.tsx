@@ -1432,6 +1432,7 @@ function App() {
                 salaryHikes={salaryHikes}
                 advances={advances}
                 allStaff={staff}
+                onPunchSaved={(record) => setAttendance(previous => [record, ...previous.filter(a => !(a.staffId === record.staffId && a.date === record.date && a.isPartTime === record.isPartTime))])}
               />
             </Suspense>
           );

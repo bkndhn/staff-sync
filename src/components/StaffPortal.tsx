@@ -62,18 +62,19 @@ interface StaffPortalProps {
   salaryHikes: PayrollHike[];
   advances: AdvanceDeduction[];
   allStaff: Staff[];
+  onPunchSaved?: (record: Attendance) => void;
 }
 
-const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance: attendanceProp, salaryHikes, advances, allStaff }) => {
+const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance: attendanceProp, salaryHikes, advances, allStaff, onPunchSaved }) => {
   const [activeSection, setActiveSection] = useState<'overview' | 'attendance' | 'yearly' | 'salary' | 'hikes' | 'leave' | 'face' | 'grievances' | 'disbursements' | 'loans' | 'documents' | 'payslips' | 'expenses' | 'tax'>('overview');
   const [showMoreSections, setShowMoreSections] = useState(false);
   const [localPunchRec, setLocalPunchRec] = useState<Attendance | null>(null);
   // Today's saved punch shows on every card at once, before the next full refresh.
   const attendance = useMemo(() => {
-    if (!localPunchRec) return attendanceProp;
+    if (!localPunchRec || localPunchRec.staffId !== staff.id) return attendanceProp;
     const same = (a: Attendance) => a.date === localPunchRec.date && a.staffId === localPunchRec.staffId && !a.isPartTime;
     return [localPunchRec, ...attendanceProp.filter(a => !same(a))];
-  }, [attendanceProp, localPunchRec]);
+  }, [attendanceProp, localPunchRec, staff.id]);
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [showRegularization, setShowRegularization] = useState(false);
   const [regularizationDate, setRegularizationDate] = useState('');
@@ -361,7 +362,8 @@ const StaffPortal: React.FC<StaffPortalProps> = ({ staff, attendance: attendance
       if (!result.ok) return { ok: false, title: result.title, subtitle: result.error };
 
       // Show the saved record straight away (no reload needed).
-      setLocalPunchRec({ ...(todayRecord || {}), ...result.record, date: today, staffId: staff.id } as Attendance);
+      setLocalPunchRec(result.record);
+      onPunchSaved?.(result.record);
       const at = result.time.substring(0, 5);
       return {
         ok: true,

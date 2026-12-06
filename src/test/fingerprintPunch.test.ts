@@ -5,6 +5,9 @@ describe('fingerprint punch rules', () => {
   it('first touch is IN', () => {
     expect(decideFingerPunch({ rec: null, nowMs: 1e9, nowTime: '09:00' })).toEqual({ ok: true, kind: 'in' });
   });
+  it('allows staff marked absent to clock in when they arrive', () => {
+    expect(decideFingerPunch({rec:{status:'Absent'},nowMs:1e9,nowTime:'10:00'})).toEqual({ok:true,kind:'in'});
+  });
   it('blocks repeat touch within 2 minutes', () => {
     expect(decideFingerPunch({ rec: null, nowMs: 1e9, lastPunchMs: 1e9 - 60_000, nowTime: '09:01' }).ok).toBe(false);
   });

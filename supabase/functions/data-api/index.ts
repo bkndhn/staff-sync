@@ -123,6 +123,7 @@ const ACL: Record<string, TableAcl> = {
   // Kitchen in-charge (and managers) record who eats each meal at the staff room.
   accommodation_meals:          { read: ["admin","super_admin","manager","supervisor","floor_supervisor","kitchen_incharge"], write: ["admin","super_admin","manager","supervisor","floor_supervisor","kitchen_incharge"], locationCol: "location" },
   weekoff_swap_requests:        { read: ["admin","super_admin","manager","supervisor","floor_supervisor","staff"], write: ["admin","super_admin","manager","staff"], locationCol: "location", staffIdCol: "staff_id" },
+  audit_logs:                   { read: ["admin","super_admin"], write: [] },
   staff_documents:              { read: ["admin","super_admin","manager"], write: ["admin","super_admin","manager"], locationCol: "location" },
   petty_cash_transports:        { read: ["admin","super_admin","petty_cash_manager","manager"], write: ["admin","super_admin","petty_cash_manager","manager"] },
 
@@ -467,7 +468,7 @@ Deno.serve(async (req) => {
     const isSuper = role === "super_admin";
     const isRead = body.op === "select";
     const allowed = isRead ? acl.read : acl.write;
-    if (!isSuper && !allowed.includes(role)) {
+    if ((body.table === "audit_logs" && !isRead) || (!isSuper && !allowed.includes(role))) {
       console.error(`[data-api] Role '${role}' not permitted for ${body.op} on ${body.table}`);
       return new Response(JSON.stringify({ error: `Role '${role}' not permitted to ${body.op} ${body.table}` }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -594,6 +595,15 @@ Deno.serve(async (req) => {
       }
       const denyW = (msg: string) => new Response(JSON.stringify({ error: msg }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (body.table === "weekoff_swap_requests") {
+        if (body.op === "upsert") return denyW("Swap requests cannot be overwritten");
+        if (body.op === "update") {
+          for (const r of rows) {
+            if (Object.keys(r).some(k => !["status", "manager_comment"].includes(k))) return denyW("Request details cannot be changed");
+            if (role === "staff" && r.status !== "cancelled") return denyW("Staff may only cancel pending requests");
+          }
+        }
+      }
       const who = String(user.id);
       const selfIds = new Set([who, String((user as any).staff_id ?? who)]);
       // Review tables: decisions are server-stamped, only reviewers may decide, and nobody reviews their own row.
@@ -1098,8 +1108,8 @@ Deno.serve(async (req) => {
           action: `${body.table}_${body.op}`,
           details,
           performed_by: user.email ?? "Unknown",
-          before: beforeData,
-          after: afterData,
+          before: stripSecrets(beforeData),
+          after: stripSecrets(afterData),
           timestamp: new Date().toISOString()
         }]);
       } catch (err) {

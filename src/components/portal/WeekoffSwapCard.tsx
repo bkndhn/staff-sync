@@ -10,7 +10,7 @@ const WeekoffSwapCard: React.FC<{ staffId: string }> = ({ staffId }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = () => weekoffSwapService.list().then(setItems).catch(() => setItems([]));
+  const load = () => weekoffSwapService.list().then(setItems).catch(() => setError('Could not load swap requests. Try again.'));
   useEffect(() => { load(); }, [staffId]);
 
   const submit = async () => {
@@ -21,15 +21,18 @@ const WeekoffSwapCard: React.FC<{ staffId: string }> = ({ staffId }) => {
     setBusy(true);
     const r = await weekoffSwapService.create({ staffId, ...form });
     setBusy(false);
-    if (r.error) return setError(r.error);
-    setItems(prev => [r.data!, ...prev]);
+    if (r.error || !r.data) return setError(r.error || 'Could not save. Try again.');
+    const saved = r.data;
+    setItems(prev => [saved, ...prev]);
     setForm({ workDate: '', offDate: '', reason: '' });
     setOpen(false);
   };
 
   const cancel = async (id: string) => {
     const r = await weekoffSwapService.cancel(id);
-    if (r.data) setItems(prev => prev.map(x => (x.id === id ? r.data! : x)));
+    if (!r.data) return setError(r.error || 'Could not cancel.');
+    const saved = r.data;
+    setItems(prev => prev.map(x => (x.id === id ? saved : x)));
   };
 
   const inputCls = 'w-full rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] text-[var(--text-primary)] p-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50';
@@ -64,7 +67,7 @@ const WeekoffSwapCard: React.FC<{ staffId: string }> = ({ staffId }) => {
           <label className="block text-xs font-semibold text-[var(--text-muted)]">Reason
             <input value={form.reason} maxLength={300} onChange={e => setForm(f => ({ ...f, reason: e.target.value }))} placeholder="e.g. Family function on Wednesday" className={inputCls + ' mt-1'} />
           </label>
-          <p className="text-[11px] text-[var(--text-muted)]">Both days must be within 14 days of each other. You can't change a request after sending it.</p>
+          <p className="text-[11px] text-[var(--text-muted)]">Your manager reviews both dates before changing your weekly schedule.</p>
           {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
           <div className="flex gap-2">
             <button onClick={submit} disabled={busy} className="flex-1 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white disabled:opacity-60 flex items-center justify-center gap-2">

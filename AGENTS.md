@@ -18,3 +18,7 @@
 - App code under src/ must never import from supabase/ (Vercel deploy strips it via .vercelignore history and builds frontend only); duplicate shared pure rules and guard them with a sync test.
 - Fingerprint origin validation lives in the server-only fingerprintOrigins helper and permits exact project addresses plus explicitly configured HTTPS origins, never wildcard preview domains, so live editor access does not trust other projects.
 - Staff document expiry rules live in src/utils/docExpiry.ts with an identical server copy in supabase/functions/_shared/docExpiry.ts (sync test), and alerts run from the 15-minute notifications timer claimed per day in builtin_alert_sends so nobody gets the same reminder twice.
+- Staff phone punches use data-api self_punch and the service-only save_self_punch transaction; derive status from stored shift rules, and atomically save attendance, history and audit so no partial or caller-forged punches succeed.
+- The server attendance rules copy is guarded by attendanceRulesSync.test.ts; pass company-local evaluation minutes to prevent server timezone errors.
+- Weekly off swaps are immutable requests with server-stamped manager decisions and transactional roster updates; staff can only request or cancel, never approve.
+- Audit reads go through the session-aware data-api; sensitive HR tables have transaction-level change triggers so other ingestion paths cannot skip logging.
