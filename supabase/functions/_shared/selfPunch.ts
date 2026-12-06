@@ -30,7 +30,7 @@ export function decideSelfPunch(rec: SelfPunchRecord | null | undefined, kind: s
   const hasBreakOut = !!rec?.breakTimeOut, hasBreakIn = !!rec?.breakTimeIn;
   if (hasIn && hasOut) return no('Already done', 'You already clocked in and out today.');
   if (kind !== 'in' && !hasIn) return no('Clock In first', 'You have no Clock In for today yet.');
-  if (kind === 'in' && hasIn) return no('Already clocked in', `You clocked in at ${String(rec!.arrivalTime).slice(0, 5)}.`);
+  if (kind === 'in' && hasIn) return no('Already clocked in', `You clocked in at ${String(rec?.arrivalTime).slice(0, 5)}.`);
   if (kind === 'break_out' && hasBreakOut) return no('Break already taken', 'You can take one break per day here.');
   if (kind === 'break_in' && !hasBreakOut) return no('No break started', 'Tap Take Break first.');
   if (kind === 'break_in' && hasBreakIn) return no('Break already ended', 'Your break has already ended.');

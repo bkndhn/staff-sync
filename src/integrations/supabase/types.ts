@@ -4355,6 +4355,20 @@ export type Database = {
     }
     Functions: {
       mask_last4: { Args: { v: Json }; Returns: Json }
+      save_self_punch: {
+        Args: {
+          p_date: string
+          p_kind: string
+          p_label: string
+          p_rule_type: string
+          p_rules: Json
+          p_staff: string
+          p_status: string
+          p_time: string
+          p_value: number
+        }
+        Returns: Json
+      }
       update_tenant_slug: {
         Args: { p_new_slug: string; p_tenant_id: string }
         Returns: boolean

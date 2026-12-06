@@ -73,6 +73,7 @@ export const calculateAttendanceStatus = (
   arrivalTime: string | undefined | null,
   leavingTime: string | undefined | null,
   rules: AttendanceRules,
+  evaluationMinutes?: number,
 ): AttendanceDecision => {
   const reasons: string[] = [];
 
@@ -86,7 +87,7 @@ export const calculateAttendanceStatus = (
     return { status: 'Absent', attendanceValue: 0, reasons: ['Invalid arrival time'] };
   }
 
-  const cutoffMins = parseHHMM(rules.morningCutoff)!;
+  const cutoffMins = parseHHMM(rules.morningCutoff) ?? 720;
   const earlyExitMins = rules.earlyExitTime ? parseHHMM(rules.earlyExitTime) : null;
   const leavMins = leavingTime ? parseHHMM(leavingTime) : null;
 
@@ -109,7 +110,7 @@ export const calculateAttendanceStatus = (
     } else {
       // No OUT punch yet
       const now = new Date();
-      const currentMins = now.getHours() * 60 + now.getMinutes();
+      const currentMins = evaluationMinutes ?? (now.getHours() * 60 + now.getMinutes());
       
       if (eveningVerificationMins !== null && currentMins >= eveningVerificationMins) {
         // Evening threshold reached and no OUT punch found
@@ -132,7 +133,7 @@ export const calculateAttendanceStatus = (
       // For now, if they don't have an OUT punch, treat as Pending Full Day if before evening
       if (leavMins === null) {
         const now = new Date();
-        const currentMins = now.getHours() * 60 + now.getMinutes();
+        const currentMins = evaluationMinutes ?? (now.getHours() * 60 + now.getMinutes());
         if (eveningVerificationMins !== null && currentMins >= eveningVerificationMins) {
           status = 'Present';
         } else {
@@ -146,7 +147,7 @@ export const calculateAttendanceStatus = (
 
   // ── Rule 4: Worked-hours safety net (only when OUT is recorded) ───────────
   if (leavMins !== null && arrMins !== null) {
-    const workedMins = minutesBetween(arrivalTime, leavingTime!);
+    const workedMins = minutesBetween(arrivalTime, leavingTime ?? undefined);
     const workedHours = workedMins / 60;
 
     if (workedHours < rules.minHoursHalf) {
