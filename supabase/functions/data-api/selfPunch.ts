@@ -10,7 +10,7 @@ export async function handleSelfPunch(admin: any, user: any, role: string, body:
   if (role !== "staff") return reply({ error: "Only staff can punch for themselves here." }, 403);
   const v = (body?.values && typeof body.values === "object") ? body.values : {};
 
-  const { data: st } = await admin.from("staff").select("id, name, location, floor, shift, designation, shift_window, is_active, tenant_id").eq("id", user.id).maybeSingle();
+  const { data: st } = await admin.from("staff").select("id, name, location, floor, designation, shift_window, is_active, tenant_id").eq("id", user.id).maybeSingle();
   if (!st || st.is_active === false) return reply({ error: "Your staff profile is not active." }, 403);
   const tenant = st.tenant_id;
 

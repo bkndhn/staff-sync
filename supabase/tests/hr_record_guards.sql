@@ -6,8 +6,8 @@ DECLARE sid uuid := gen_random_uuid(); mid uuid := gen_random_uuid(); tid uuid;
  result jsonb; swapid uuid; rejected boolean; n integer;
 BEGIN
  SELECT id INTO tid FROM public.tenants ORDER BY created_at LIMIT 1;
- INSERT INTO public.staff(id,tenant_id,name,location,type,experience,total_salary,joined_date,is_active,shift)
- VALUES(sid,tid,'QA rollback fixture','QA rollback branch','full-time','0',0,today::text,true,'Both');
+ INSERT INTO public.staff(id,tenant_id,name,location,type,experience,total_salary,joined_date,is_active)
+ VALUES(sid,tid,'QA rollback fixture','QA rollback branch','full-time','0',0,today::text,true);
  INSERT INTO public.app_users(id,tenant_id,email,password_hash,full_name,role,location,is_active)
  VALUES(mid,tid,mid::text||'@example.invalid','disabled-rollback-fixture','QA rollback manager','manager','QA rollback branch',true);
  INSERT INTO public.attendance(tenant_id,staff_id,date,status,attendance_value,is_part_time,is_uninformed)
