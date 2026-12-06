@@ -13,7 +13,7 @@ BEGIN
  INSERT INTO public.attendance(tenant_id,staff_id,date,status,attendance_value,is_part_time,is_uninformed)
  VALUES(tid,sid::text,today,'Absent',0,false,true);
  result := public.save_self_punch(sid,'in','Present',1,'global_fallback','{}',today,'10:00:00','QA fixture');
- IF result->>'ok'<>'true' OR result->>'wasAbsent'<>'true' OR result->'record'->>'arrival_time'<>'10:00:00' OR result->'record'->>'status'<>'Present' OR result->'record'->>'is_uninformed'<>'false' THEN
+ IF result->>'ok' IS DISTINCT FROM 'true' OR result->>'wasAbsent' IS DISTINCT FROM 'true' OR result->'record'->>'arrival_time' IS DISTINCT FROM '10:00:00' OR result->'record'->>'status' IS DISTINCT FROM 'Present' OR result->'record'->>'is_uninformed' IS DISTINCT FROM 'false' THEN
   RAISE EXCEPTION 'Incorrect saved attendance state: %', result;
  END IF;
  SELECT count(*) INTO n FROM public.punch_events WHERE staff_id=sid::text;
@@ -28,14 +28,14 @@ BEGIN
  IF NOT rejected THEN RAISE EXCEPTION 'Punch timestamp was editable'; END IF;
  INSERT INTO public.weekoff_swap_requests(tenant_id,staff_id,work_date,off_date,reason,status)
  VALUES(tid,sid::text,today+2,today+3,'QA rollback fixture','approved') RETURNING id INTO swapid;
- IF (SELECT status FROM public.weekoff_swap_requests WHERE id=swapid)<>'pending' THEN RAISE EXCEPTION 'Self approval at creation accepted'; END IF;
+ IF (SELECT status FROM public.weekoff_swap_requests WHERE id=swapid) IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'Self approval at creation accepted'; END IF;
  rejected:=false;
  BEGIN UPDATE public.weekoff_swap_requests SET status='approved',reviewed_by=sid::text WHERE id=swapid;
  EXCEPTION WHEN raise_exception THEN rejected:=true; END;
  IF NOT rejected THEN RAISE EXCEPTION 'Self approval accepted'; END IF;
  UPDATE public.weekoff_swap_requests SET status='approved',reviewed_by=mid::text WHERE id=swapid;
- IF (SELECT shift_key FROM public.shift_rosters WHERE staff_id=sid AND date=today+2)<>'Both' OR
-    (SELECT shift_key FROM public.shift_rosters WHERE staff_id=sid AND date=today+3)<>'Off' THEN RAISE EXCEPTION 'Approved swap did not update both roster dates'; END IF;
+ IF (SELECT shift_key FROM public.shift_rosters WHERE staff_id=sid AND date=today+2) IS DISTINCT FROM 'Both' OR
+    (SELECT shift_key FROM public.shift_rosters WHERE staff_id=sid AND date=today+3) IS DISTINCT FROM 'Off' THEN RAISE EXCEPTION 'Approved swap did not update both roster dates'; END IF;
  rejected:=false;
  BEGIN UPDATE public.weekoff_swap_requests SET status='pending' WHERE id=swapid;
  EXCEPTION WHEN raise_exception THEN rejected:=true; END;

@@ -48,6 +48,8 @@
 - [ ] Wider competitive feature pass
 
 ## Current request
-- [ ] Absent staff arrival: verified atomic punch saving and immediate attendance refresh
-- [ ] Manager-approved weekly off swap requests
-- [ ] Stronger record safeguards with verification
+- [x] Absent staff arrival: atomic saving verified with rollback fixtures; immediate shared attendance update implemented
+- [x] Manager-approved weekly off swaps with transactional roster updates; rollback integration checks pass
+- [x] HR record change logging, immutable punches, payroll locks, session-aware audit reads; rollback checks pass
+
+- [ ] Signed-in phone Clock In and swap UI readback (blocked: external Supabase sign-in session unavailable to testing tools).
