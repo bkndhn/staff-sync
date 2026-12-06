@@ -22,3 +22,7 @@
 - The server attendance rules copy is guarded by attendanceRulesSync.test.ts; pass company-local evaluation minutes to prevent server timezone errors.
 - Weekly off swaps are immutable requests with server-stamped manager decisions and transactional roster updates; staff can only request or cancel, never approve.
 - Audit reads go through the session-aware data-api; sensitive HR tables have transaction-level change triggers so other ingestion paths cannot skip logging.
+- Attendance machines (device-push, iclock) authenticate with a per-company key derived server-side in _shared/deviceToken.ts and shown only to that company's admin; never put a device key in src/ and always scope device staff lookups by the key's company.
+- Managers/supervisors can write attendance only for today and yesterday (company-local) unless an approved correction request exists; the rule lives in _shared/attendanceEditWindow.ts and is enforced in data-api, not just the screen.
+- Staff passwords are never reset to the joining date by a manager (staff-reset-password was removed); recovery goes only through staff-password-reset.
+- Punch photos are streamed by punch-photo `view` after a per-request role check; do not reintroduce signed storage links.

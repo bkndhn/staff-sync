@@ -45,6 +45,7 @@ export const StaffActivityLog: React.FC<StaffActivityLogProps> = ({ staffId }) =
   const [photoLinks, setPhotoLinks] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    let loadedPhotos: Record<string, string> = {};
     let active = true;
     setLoading(true);
     setError('');
@@ -57,9 +58,11 @@ export const StaffActivityLog: React.FC<StaffActivityLogProps> = ({ staffId }) =
       .then(([nextPunches, nextLeaves, nextPayments]) => {
         if (!active) return;
         setPunches(nextPunches);
-        // Managers only (checked on the server); links expire after 15 minutes.
+        // Managers only (checked on the server for every photo).
         const withPhoto = nextPunches.filter(p => p.photoPath).map(p => p.id);
-        if (withPhoto.length) punchPhotoService.viewLinks(withPhoto).then(l => { if (active) setPhotoLinks(l); });
+        if (withPhoto.length) punchPhotoService.viewLinks(withPhoto).then(l => {
+          if (active) { loadedPhotos = l; setPhotoLinks(l); } else Object.values(l).forEach(u => URL.revokeObjectURL(u));
+        });
         setLeaves(nextLeaves);
         setPayments(nextPayments);
       })
@@ -70,7 +73,7 @@ export const StaffActivityLog: React.FC<StaffActivityLogProps> = ({ staffId }) =
         if (active) setLoading(false);
       });
 
-    return () => { active = false; };
+    return () => { active = false; Object.values(loadedPhotos).forEach(u => URL.revokeObjectURL(u)); };
   }, [staffId, refreshKey]);
 
   const items = useMemo<ActivityItem[]>(() => {

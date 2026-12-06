@@ -3,16 +3,18 @@
 // shape and inserts them into punch_events, automatically auto-aggregating
 // into attendance table with real-time IN/OUT times.
 //
-// Auth: shared bearer token in `Authorization: Bearer <DEVICE_PUSH_TOKEN>`
-//       OR `?token=<DEVICE_PUSH_TOKEN>` query param.
+// Auth: the company's own device key in `Authorization: Bearer <key>`, `x-device-token`
+//       or `?token=<key>`. The key is derived on the server per company (see _shared/deviceToken.ts),
+//       shown only to that company's administrator, and limits every punch to that company's staff.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { mergeAttendance } from "../_shared/attendanceMerge.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { deviceTokenFor, tenantFromDeviceToken } from "../_shared/deviceToken.ts";
+import { resolveCaller } from "../_shared/caller.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const PUSH_TOKEN = Deno.env.get("DEVICE_PUSH_TOKEN") ?? "";
 
 const admin = createClient(SUPABASE_URL, SERVICE_ROLE, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -65,15 +67,21 @@ Deno.serve(async (req) => {
   }
 
   try {
-    // --- Auth ---
-    if (!PUSH_TOKEN) {
-      return json({ error: "DEVICE_PUSH_TOKEN not configured on server" }, 500);
-    }
     const url = new URL(req.url);
-    const headerToken = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "")
-      ?? req.headers.get("x-device-token") ?? "";
-    const queryToken = url.searchParams.get("token") ?? "";
-    if (headerToken !== PUSH_TOKEN && queryToken !== PUSH_TOKEN) {
+
+    // Administrators fetch their company's device key here (signed-in session required).
+    if (url.searchParams.get("action") === "issue_token") {
+      const r = await resolveCaller(admin, req);
+      if (!r.ok || !r.caller) return json({ error: r.error ?? "Unauthorized" }, r.status ?? 401);
+      if (r.caller.role !== "admin" || !r.caller.tenant_id) return json({ error: "Only an administrator can view the device key" }, 403);
+      return json({ token: await deviceTokenFor(r.caller.tenant_id) });
+    }
+
+    // --- Auth: per-company device key ---
+    const headerToken = req.headers.get("x-device-token")
+      ?? req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+    const tenantId = (await tenantFromDeviceToken(headerToken)) ?? (await tenantFromDeviceToken(url.searchParams.get("token")));
+    if (!tenantId) {
       return json({ error: "Unauthorized" }, 401);
     }
 
@@ -119,6 +127,7 @@ Deno.serve(async (req) => {
           location: loc,
           last_seen_at: new Date().toISOString(),
           status: "online",
+          tenant_id: tenantId,
         }, { onConflict: "device_id,tenant_id" });
       } catch (e) {
         console.warn("device_status heartbeat error:", e);
@@ -128,6 +137,7 @@ Deno.serve(async (req) => {
     const { data: staffRows, error: staffErr } = await admin
       .from("staff")
       .select("id, name, location, floor, device_id, tenant_id")
+      .eq("tenant_id", tenantId)
       .in("device_id", deviceIds);
 
     if (staffErr) {

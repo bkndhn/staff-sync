@@ -1,4 +1,4 @@
-// Private kiosk punch photos: upload (punch-recording roles only), view links (managers only),
+// Private kiosk punch photos: upload (punch-recording roles only), viewing (managers only, checked on every view),
 // and retention pruning. Files live in the private "punch-photos" bucket, reachable only via this function.
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -15,7 +15,6 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const BUCKET = "punch-photos";
 const RETENTION_DAYS = 30;
-const LINK_SECONDS = 15 * 60;
 const MAX_BYTES = 200_000;
 const MANAGERS = PUNCH_PHOTO_ROLES;
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -72,17 +71,17 @@ Deno.serve(async (req) => {
     return json({ ok: true, path });
   }
 
-  if (action === "url") {
+  // Each photo is checked against the signed-in manager every time it is opened: no shareable links.
+  if (action === "view") {
     if (!MANAGERS.includes(caller.role)) return json({ error: "Not authorized" }, 403);
-    const ids: string[] = Array.isArray(body.eventIds) ? body.eventIds.filter((x: any) => typeof x === "string" && UUID.test(x)).slice(0, 100) : [];
-    if (!ids.length) return json({ urls: {} });
-    const { data } = await admin.from("punch_events").select("id, photo_path").in("id", ids).eq("tenant_id", caller.tenant_id).not("photo_path", "is", null);
-    const urls: Record<string, string> = {};
-    for (const row of data || []) {
-      const { data: s } = await admin.storage.from(BUCKET).createSignedUrl(row.photo_path, LINK_SECONDS);
-      if (s?.signedUrl) urls[row.id] = s.signedUrl;
-    }
-    return json({ urls, expiresIn: LINK_SECONDS });
+    const eventId = body.eventId;
+    if (typeof eventId !== "string" || !UUID.test(eventId)) return json({ error: "Bad eventId" }, 400);
+    const { data: row } = await admin.from("punch_events").select("photo_path")
+      .eq("id", eventId).eq("tenant_id", caller.tenant_id).not("photo_path", "is", null).maybeSingle();
+    if (!row?.photo_path) return json({ error: "Photo not found" }, 404);
+    const { data: file, error } = await admin.storage.from(BUCKET).download(row.photo_path);
+    if (error || !file) return json({ error: "Photo not found" }, 404);
+    return new Response(file, { headers: { ...cors, "Content-Type": "image/jpeg", "Cache-Control": "no-store" } });
   }
 
   if (action === "prune") {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Cpu, Wifi, WifiOff, Copy, Check, Terminal, ShieldCheck, RefreshCw, AlertTriangle, Key, Download, Activity, Layers, Server } from 'lucide-react';
-import { dataApi } from '../lib/dataApi';
+import { dataApi, FUNCTIONS_BASE, functionAuthHeaders } from '../lib/dataApi';
 import { staffService } from '../services/staffService';
 import type { Staff } from '../types';
 import { customAlert } from './CustomDialog';
@@ -23,8 +23,23 @@ export const BiometricIntegrationHub: React.FC = () => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'devices' | 'webhook' | 'mapping' | 'desktopAgent' | 'adms'>('devices');
 
-  const pushEndpointUrl = "https://nsmppwnpdxomjmgrtqka.supabase.co/functions/v1/device-push";
-  const pushToken = "essl_cloud_secure_push_token_2026"; // Standard configured push token
+  const pushEndpointUrl = `${FUNCTIONS_BASE}/device-push`;
+  // This company's device key: fetched for a signed-in administrator, never stored in the app.
+  const [pushToken, setPushToken] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const headers = await functionAuthHeaders();
+        if (!headers) return;
+        const res = await fetch(`${FUNCTIONS_BASE}/device-push?action=issue_token`, { method: 'POST', headers, body: '{}' });
+        const data = res.ok ? await res.json() : null;
+        if (active && typeof data?.token === 'string') setPushToken(data.token);
+      } catch { /* key stays hidden */ }
+    })();
+    return () => { active = false; };
+  }, []);
 
   const loadData = async () => {
     setLoading(true);
@@ -347,11 +362,12 @@ while ($true) {
                 <input
                   type="text"
                   readOnly
-                  value={pushToken}
+                  value={pushToken || 'Only an administrator can view this key'}
                   className="flex-1 bg-gray-50 border border-gray-300 rounded-xl px-4 py-2.5 text-sm font-mono text-gray-800"
                 />
                 <button
                   onClick={() => handleCopy(pushToken, 'token')}
+                  disabled={!pushToken}
                   className="flex items-center gap-1.5 px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-sm font-bold transition-all"
                 >
                   {copiedKey === 'token' ? <Check size={16} /> : <Copy size={16} />}

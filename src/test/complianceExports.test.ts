@@ -44,3 +44,13 @@ describe('ESIC portal return', () => {
     expect(buildEsicReturn([det({})], [staff({ esiNumber: '123' })], 9, 2026).skipped[0].reason).toMatch(/10 digits/);
   });
 });
+
+describe('Form 16 Part B', () => {
+  it('keeps markup typed into a staff or employer name as plain text', async () => {
+    const { buildForm16PartB } = await import('../utils/complianceExports');
+    const tds = { regime: 'new', annualGross: 0, standardDeduction: 0, chapterVIA: 0, taxableIncome: 0, slabTax: 0, rebate87A: 0, surcharge: 0, cess: 0, annualTax: 0, tdsPaidTillDate: 0, monthlyTds: 0 };
+    const f = buildForm16PartB({ staff: staff({ name: '<script>alert(1)</script>', employeeCode: '<img src=x onerror=alert(2)>' }), tds } as any, 9, 2026, '</title><script>x()</script>');
+    expect(f.content).not.toMatch(/<script|<img|onerror=/i);
+    expect(f.content).toContain('&#60;script&#62;');
+  });
+});

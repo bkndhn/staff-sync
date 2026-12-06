@@ -182,13 +182,39 @@ async function uninformedLeave(tenantId: string, payload: any) {
 }
 
 // Late arrival / early leave alert to the staff member themself. Wording is fixed server-side.
-async function punctuality(tenantId: string, payload: any) {
+// `trusted` is true only for server-to-server calls (attendance machines). For signed-in people the
+// time and minutes always come from the saved attendance record, never from the request.
+async function punctuality(tenantId: string, payload: any, trusted = false) {
   const kind = payload?.kind === "early_leave" ? "early_leave" : payload?.kind === "late_arrival" ? "late_arrival" : null;
   const staffId = typeof payload?.staffId === "string" ? payload.staffId : null;
-  const time = typeof payload?.time === "string" && /^\d{2}:\d{2}/.test(payload.time) ? payload.time.slice(0, 5) : null;
-  const minutes = Math.max(0, Math.min(1440, Math.round(Number(payload?.minutes) || 0)));
+  let time = typeof payload?.time === "string" && /^\d{2}:\d{2}/.test(payload.time) ? payload.time.slice(0, 5) : null;
+  let minutes = Math.max(0, Math.min(1440, Math.round(Number(payload?.minutes) || 0)));
   const date = typeof payload?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.date) ? payload.date : null;
-  if (!kind || !staffId || !time || !date) return { skipped: true, reason: "invalid" };
+  if (!kind || !staffId || !date || (trusted && !time)) return { skipped: true, reason: "invalid" };
+  if (!trusted) {
+    // Only for a punch that really happened in the last day or so.
+    if (Math.abs(Date.now() - Date.parse(`${date}T12:00:00Z`)) > 36 * 60 * 60 * 1000) return { skipped: true, reason: "stale" };
+    const { data: saved } = await admin.from("attendance")
+      .select("arrival_time, leaving_time, applied_rule_type, applied_rule_details")
+      .eq("tenant_id", tenantId).eq("staff_id", staffId).eq("date", date).eq("is_part_time", false).maybeSingle();
+    let rules: any = saved?.applied_rule_details;
+    if (typeof rules === "string") { try { rules = JSON.parse(rules); } catch { rules = null; } }
+    const toMin = (t: unknown) => {
+      const m = /^(\d{1,2}):(\d{2})/.exec(String(t ?? ""));
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const stored = kind === "late_arrival" ? saved?.arrival_time : saved?.leaving_time;
+    const at = toMin(stored);
+    const edge = kind === "late_arrival" ? toMin(rules?.shiftStart ?? rules?.start) : toMin(rules?.shiftEnd ?? rules?.end);
+    if (!saved || saved.applied_rule_type === "hours_based" || at === null || edge === null) return { skipped: true, reason: "no_record" };
+    if (kind === "early_leave" && rules?.auto_out) return { skipped: true, reason: "auto_out" };
+    const diff = kind === "late_arrival" ? at - edge : edge - at;
+    const grace = Number(kind === "late_arrival" ? rules?.graceLateMin : rules?.graceEarlyMin);
+    if (diff <= (Number.isFinite(grace) ? grace : 15)) return { skipped: true, reason: "on_time" };
+    minutes = Math.min(1440, diff);
+    time = `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
+  }
+  if (!time) return { skipped: true, reason: "invalid" };
   const { data: s } = await admin.from("staff").select("id, name, tenant_id").eq("id", staffId).maybeSingle();
   if (!s || s.tenant_id !== tenantId) return { skipped: true, reason: "not_found" };
   // Server-side idempotency: one alert per staff/date/kind across all sources & offline replays.
@@ -198,7 +224,7 @@ async function punctuality(tenantId: string, payload: any) {
   if ((prior || []).some((r: any) => String(r.message || "").includes(` on ${date},`))) return { skipped: true, reason: "duplicate" };
   // Hours-based staff are exempt from punctuality alerts (pay is duration-based).
   const { data: att } = await admin.from("attendance").select("applied_rule_type")
-    .eq("staff_id", staffId).eq("date", date).eq("is_part_time", false).maybeSingle();
+    .eq("tenant_id", tenantId).eq("staff_id", staffId).eq("date", date).eq("is_part_time", false).maybeSingle();
   if (att?.applied_rule_type === "hours_based") return { skipped: true, reason: "hours_based" };
   const [h, m] = time.split(":").map(Number);
   const t12 = `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
@@ -351,7 +377,7 @@ Deno.serve(async (req) => {
     const bearer = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     if (action === "punctuality" && bearer && bearer === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) {
       if (typeof body.tenantId !== "string") return json({ error: "tenantId required" }, 400);
-      return json({ success: true, ...(await punctuality(body.tenantId, body)) });
+      return json({ success: true, ...(await punctuality(body.tenantId, body, true)) });
     }
 
     // Per-person mute of alert groups on all of their phones.
@@ -388,8 +414,8 @@ Deno.serve(async (req) => {
     }
 
     const caller = await getCaller(req);
-    // Punctuality: any active signed-in user of the tenant (incl. staff portal / kiosk); wording and
-    // recipient validation are fixed server-side, so it cannot be abused to message other tenants.
+    // Punctuality: any active signed-in user of the tenant (incl. kiosk). The wording, time and minutes
+    // are all taken from the saved attendance record, so nobody can send a made-up alert.
     if (action === "punctuality" && caller?.is_active && caller.tenant_id) {
       return json({ success: true, ...(await punctuality(caller.tenant_id, body)) });
     }

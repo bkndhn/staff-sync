@@ -1,11 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { mergeAttendance } from "../_shared/attendanceMerge.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { tenantFromDeviceToken } from "../_shared/deviceToken.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-// Shared device secret — same token used by the device-push endpoint.
-const PUSH_TOKEN = Deno.env.get("DEVICE_PUSH_TOKEN") ?? "";
 
 const admin = createClient(SUPABASE_URL, SERVICE_ROLE, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -19,14 +18,11 @@ Deno.serve(async (req) => {
   try {
     const url = new URL(req.url);
 
-    // --- Auth: shared device secret, same as device-push ---
-    if (!PUSH_TOKEN) {
-      return new Response("Device token not configured on server", { status: 500 });
-    }
-    const headerToken = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "")
-      ?? req.headers.get("x-device-token") ?? "";
-    const queryToken = url.searchParams.get("token") ?? "";
-    if (headerToken !== PUSH_TOKEN && queryToken !== PUSH_TOKEN) {
+    // --- Auth: the company's own device key (same key as device-push) ---
+    const headerToken = req.headers.get("x-device-token")
+      ?? req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+    const tenantId = (await tenantFromDeviceToken(headerToken)) ?? (await tenantFromDeviceToken(url.searchParams.get("token")));
+    if (!tenantId) {
       return new Response("Unauthorized", { status: 401 });
     }
 
@@ -59,7 +55,8 @@ Deno.serve(async (req) => {
       await admin.from("device_status").upsert({
         device_id: sn,
         last_seen_at: new Date().toISOString(),
-        status: "online"
+        status: "online",
+        tenant_id: tenantId,
       }, { onConflict: "device_id,tenant_id" });
 
       return new Response(config, {
@@ -73,7 +70,8 @@ Deno.serve(async (req) => {
       await admin.from("device_status").upsert({
         device_id: sn,
         last_seen_at: new Date().toISOString(),
-        status: "online"
+        status: "online",
+        tenant_id: tenantId,
       }, { onConflict: "device_id,tenant_id" });
 
       return new Response("OK", {
@@ -102,7 +100,7 @@ Deno.serve(async (req) => {
           if (isNaN(t.getTime())) continue;
 
           // Find the staff member by pin (device_id)
-          const { data: staff } = await admin.from("staff").select("id, name, location, floor, tenant_id").eq("device_id", pin).maybeSingle();
+          const { data: staff } = await admin.from("staff").select("id, name, location, floor, tenant_id").eq("tenant_id", tenantId).eq("device_id", pin).maybeSingle();
           if (!staff) continue; // Unknown staff
           
           const date = timeStr.split(" ")[0]; // YYYY-MM-DD
@@ -160,6 +158,7 @@ Deno.serve(async (req) => {
         device_id: sn,
         last_seen_at: new Date().toISOString(),
         status: "online",
+        tenant_id: tenantId,
       }, { onConflict: "device_id,tenant_id" });
 
       return new Response(`OK\n${inserted}`, {

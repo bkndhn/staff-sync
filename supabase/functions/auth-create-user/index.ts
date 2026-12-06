@@ -22,7 +22,8 @@ function isValidRole(role: string): boolean {
 //   1. Legacy 64-char tokens stored in app_sessions
 //   2. Supabase JWT access tokens (long, starts with "eyJ")
 async function validateAdminSession(
-  supabase: ReturnType<typeof createClient>,
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
   sessionToken: string | null
 ): Promise<{ valid: boolean; tenantId?: string; userId?: string; error?: string }> {
   if (!sessionToken || typeof sessionToken !== 'string' || sessionToken.length < 10) {
