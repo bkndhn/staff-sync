@@ -74,18 +74,19 @@ async function validateAdminSession(
   if (new Date(session.expires_at) < new Date()) {
     return { valid: false, error: 'Session expired' };
   }
-  if (session.role !== 'admin') {
-    return { valid: false, error: 'Admin role required' };
-  }
-
-  // Get tenant_id for the legacy user
+  // The account itself decides: it must still exist, be active and be an admin right now.
   const { data: appUser } = await supabase
     .from('app_users')
-    .select('tenant_id')
+    .select('tenant_id, role, is_active')
     .eq('id', session.user_id)
     .maybeSingle();
 
-  return { valid: true, tenantId: appUser?.tenant_id, userId: session.user_id };
+  if (!appUser) return { valid: false, error: 'User profile not found' };
+  if (!appUser.is_active) return { valid: false, error: 'User account is inactive' };
+  if (appUser.role !== 'admin') return { valid: false, error: 'Admin role required' };
+  if (!appUser.tenant_id) return { valid: false, error: 'User is not assigned to a client' };
+
+  return { valid: true, tenantId: appUser.tenant_id, userId: session.user_id };
 }
 
 Deno.serve(async (req) => {

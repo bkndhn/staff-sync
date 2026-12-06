@@ -12,6 +12,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleSelfPunch } from "./selfPunch.ts";
+import { isPastLocked, LIMITED_ATTENDANCE_ROLES } from "../_shared/attendanceEditWindow.ts";
 import {
   evaluateLoanDelete,
   evaluateLoanUpdate,
@@ -520,6 +521,11 @@ Deno.serve(async (req) => {
       scopeFilters.push({ col: acl.staffIdCol, op: "eq", val: user.id });
     }
 
+    // Login profiles: only administrators see other people's accounts; everyone else sees only their own.
+    if (body.table === "app_users" && role !== "admin" && !isSuper) {
+      scopeFilters.push({ col: "id", op: "eq", val: user.id });
+    }
+
     // Petty Cash Handler: hard-locked to their assigned zone (location)
     // Kitchen in-charge: locked to their branch, and to their own login row.
     if (role === "kitchen_incharge") {
@@ -592,6 +598,10 @@ Deno.serve(async (req) => {
       if (err) {
         return new Response(JSON.stringify({ error: err }),
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      // A face a staff member adds for themself never counts until a manager approves it.
+      if (body.table === "face_embeddings" && role === "staff") {
+        for (const r of rows) r.is_approved = false;
       }
       const denyW = (msg: string) => new Response(JSON.stringify({ error: msg }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -677,6 +687,48 @@ Deno.serve(async (req) => {
     if (!isSuper && body.table === "app_users" && (body.op === "upsert")) {
       return new Response(JSON.stringify({ error: "Upsert is not permitted on users" }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // Managers and supervisors cannot rewrite older attendance: only today and yesterday,
+    // unless an approved correction request exists for that person and day.
+    if (body.table === "attendance" && body.op !== "select" && LIMITED_ATTENDANCE_ROLES.includes(role)) {
+      const denyA = (msg: string, status = 403) => new Response(JSON.stringify({ error: msg }),
+        { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const { data: tzPref } = await admin.from("notification_preferences").select("timezone").eq("tenant_id", tenantId).maybeSingle();
+      const tz = tzPref?.timezone || "Asia/Kolkata";
+      const touched: Array<{ staff_id: unknown; date: unknown }> = [];
+      if (body.op === "update" || body.op === "delete") {
+        let tq: any = admin.from("attendance").select("staff_id, date");
+        tq = applyFilters(tq, [...scopeFilters, ...(body.filters ?? [])]);
+        const { data: t, error: tErr } = await tq;
+        if (tErr) return denyA("Attendance could not be checked", 400);
+        touched.push(...((t ?? []) as any[]));
+      }
+      if (body.op !== "delete") {
+        const vals = (Array.isArray(body.values) ? body.values : [body.values ?? {}]) as Array<Record<string, unknown>>;
+        for (const r of vals) if (body.op !== "update" || "date" in r) touched.push({ staff_id: r.staff_id, date: r.date });
+        const ids = vals.map((r) => r.id).filter((x): x is string => typeof x === "string" && x.length > 0);
+        if (ids.length && body.op !== "update") {
+          const { data: ex } = await admin.from("attendance").select("staff_id, date").in("id", ids).eq("tenant_id", tenantId);
+          touched.push(...((ex ?? []) as any[]));
+        }
+      }
+      const nowMs = Date.now();
+      const seen = new Set<string>();
+      for (const t of touched) {
+        if (!isPastLocked(t.date, nowMs, tz)) continue;
+        const key = `${t.staff_id}|${t.date}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        let okFix = false;
+        if (typeof t.date === "string" && /^\d{4}-\d{2}-\d{2}/.test(t.date) && t.staff_id != null) {
+          const { data: fix } = await admin.from("attendance_regularizations").select("id")
+            .eq("tenant_id", tenantId).eq("staff_id", String(t.staff_id)).eq("target_date", t.date.slice(0, 10))
+            .eq("status", "approved").limit(1);
+          okFix = (fix?.length ?? 0) > 0;
+        }
+        if (!okFix) return denyA("Only an administrator can change attendance older than yesterday");
+      }
     }
 
     let query: any = admin.from(body.table);

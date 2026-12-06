@@ -631,10 +631,6 @@ function App() {
 
   // Filter staff based on user role and location - memoized for performance
   const filteredStaff = useMemo(() => {
-    // DEBUG: trace filtering
-    if (user?.role === 'floor_supervisor') {
-      console.log('[DEBUG filteredStaff] role:', user?.role, 'location:', user?.location, 'floor:', user?.floor, 'staff count:', staff.length, 'staff floors:', staff.map(s => `${s.name}:${s.floor}:${s.location}`));
-    }
     if (user?.role === 'admin' || user?.role === 'statutory_admin' || user?.role === 'super_admin') {
       return staff;
     } else if (user?.role === 'manager' && user.location) {
@@ -643,11 +639,9 @@ function App() {
       // If floor is set, filter strictly by floor; otherwise fall back to location only
       if (user.floor) {
         const result = staff.filter(member => member.location === user.location && member.floor === user.floor);
-        console.log('[DEBUG filteredStaff] floor filter result:', result.length);
         return result;
       }
       const result = staff.filter(member => member.location === user.location);
-      console.log('[DEBUG filteredStaff] location-only filter result:', result.length);
       return result;
     }
     return [];

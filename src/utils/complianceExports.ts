@@ -20,6 +20,8 @@ export interface ComplianceFile {
 const n = (v: unknown): number => (typeof v === 'number' && isFinite(v) ? v : 0);
 const r0 = (v: number) => Math.max(0, Math.round(v));
 const clean = (v?: string | null) => (v || '').replace(/[#~",\r\n]/g, ' ').trim();
+/** Text placed inside an HTML report: anything that could act as markup is neutralised. */
+export const escHtml = (v?: string | null) => clean(v).replace(/[&<>"'`=/]/g, c => `&#${c.charCodeAt(0)};`);
 
 const csv = (rows: (string | number)[][]) =>
   rows
@@ -308,7 +310,7 @@ export const buildForm16PartB = (
   const content = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Form 16 Part B — ${clean(member.name)} — FY ${fy}</title>
+<title>Form 16 Part B — ${escHtml(member.name)} — FY ${escHtml(fy)}</title>
 <style>
  body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#0f172a;margin:32px;background:#fff}
  h1{font-size:18px;margin:0 0 4px} h2{font-size:14px;margin:24px 0 8px;color:#1d4ed8}
@@ -320,12 +322,12 @@ export const buildForm16PartB = (
 </style></head>
 <body>
  <h1>FORM NO. 16 — PART B</h1>
- <div class="muted">Annexure to certificate under section 203 of the Income-tax Act, 1961 · Financial Year ${fy}</div>
+ <div class="muted">Annexure to certificate under section 203 of the Income-tax Act, 1961 · Financial Year ${escHtml(fy)}</div>
  <h2>Particulars</h2>
  <table>
-  ${line('Employer', clean(employerName))}
-  ${line('Employee', clean(member.name))}
-  ${line('Employee code', clean(member.employeeCode) || '—')}
+  ${line('Employer', escHtml(employerName))}
+  ${line('Employee', escHtml(member.name))}
+  ${line('Employee code', escHtml(member.employeeCode) || '—')}
   ${line('Tax regime', tds.regime === 'old' ? 'Old regime' : 'New regime (default)')}
  </table>
  <h2>Details of salary paid and tax computed</h2>
