@@ -1,0 +1,1 @@
+DO $$ DECLARE definition text; BEGIN definition := pg_get_functiondef('public.apply_weekoff_swap()'::regprocedure); definition := replace(definition, 'coalesce(work_shift,s.shift,''Both'')', 'coalesce(work_shift,''Both'')'); EXECUTE definition; END $$;
