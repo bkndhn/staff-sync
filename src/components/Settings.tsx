@@ -30,6 +30,7 @@ import { FeatureTogglesPanel } from './FeatureTogglesPanel';
 import { StaffPortalSettingsPanel } from './StaffPortalSettingsPanel';
 
 import { userPreferencesService } from '../services/userPreferencesService';
+import { displayRole, isStatutoryRole } from '../utils/statutoryScope';
 
 interface SettingsProps {
     userRole: string;
@@ -173,7 +174,7 @@ const UserCard: React.FC<{
                 </div>
                 <div className="flex flex-col items-end gap-1">
                     <span className={`badge-premium ${user.role === 'admin' ? 'badge-purple' : user.role === 'statutory_admin' ? 'badge-success' : user.role === 'petty_cash_manager' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold' : user.role === 'floor_supervisor' ? 'badge-warning' : 'badge-info'}`}>
-                        {user.role === 'admin' ? 'Admin' : user.role === 'statutory_admin' ? 'Statutory Admin' : user.role === 'petty_cash_manager' ? 'Petty Cash Handler' : user.role === 'kitchen_incharge' ? 'Kitchen In-charge' : user.role === 'floor_supervisor' ? 'Zone Sup' : 'Manager'}
+                        {displayRole(user.role) === 'admin' ? 'Admin' : user.role === 'petty_cash_manager' ? 'Petty Cash Handler' : user.role === 'kitchen_incharge' ? 'Kitchen In-charge' : user.role === 'floor_supervisor' ? 'Zone Sup' : 'Manager'}
                     </span>
                     {user.role === 'petty_cash_manager' && user.location && (
                         <span className="text-[11px] font-semibold text-amber-300/90 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
@@ -435,8 +436,10 @@ const Settings: React.FC<SettingsProps> = ({ userRole, currentUserEmail, tenantI
         );
     });
 
-    // Only admins can access settings
-    if (userRole !== 'admin') {
+    const statutoryView = isStatutoryRole(userRole);
+
+    // Company administrators (including the isolated compliance sign-in) can access settings.
+    if (userRole !== 'admin' && !statutoryView) {
         return (
             <div className="p-6 flex items-center justify-center min-h-[60vh]">
                 <div className="glass-card-static p-8 text-center max-w-md">
@@ -465,7 +468,7 @@ const Settings: React.FC<SettingsProps> = ({ userRole, currentUserEmail, tenantI
                 </div>
                 <div>
                     <h1 className="text-2xl md:text-3xl font-bold text-white">Settings</h1>
-                    <p className="text-white/50 text-sm">Manage user accounts and access</p>
+                    <p className="text-white/50 text-sm">Manage your workspace and access</p>
                 </div>
             </div>
             {userRole === 'admin' && (
@@ -566,7 +569,7 @@ const Settings: React.FC<SettingsProps> = ({ userRole, currentUserEmail, tenantI
             </div>
             </SettingsSection>
 
-            <SettingsSection title="Access & Compliance" subtitle="Visibility, statutory portal, face tuning" icon={Shield}>
+            <SettingsSection title="Access & Compliance" subtitle={statutoryView ? 'Visibility and compliance' : 'Visibility, statutory portal, face tuning'} icon={Shield}>
             {/* Show Today's Punches toggle (admin only) */}
             {userRole === 'admin' && (
                 <div className="glass-card-static p-4 rounded-xl flex items-center justify-between">
@@ -717,7 +720,7 @@ const Settings: React.FC<SettingsProps> = ({ userRole, currentUserEmail, tenantI
                   <p className="text-xs text-[var(--text-muted)]">Daily attendance summary time, uninformed absence alerts and salary credit broadcasts.</p>
                 </div>
               </div>
-              <NotificationSettingsPanel />
+              <NotificationSettingsPanel hideAdvanced={statutoryView} />
             </div>
             </SettingsSection>
 
@@ -728,7 +731,7 @@ const Settings: React.FC<SettingsProps> = ({ userRole, currentUserEmail, tenantI
             )}
 
 
-            <div className="flex flex-col sm:flex-row gap-3">
+            <div className={`${statutoryView ? 'hidden' : ''} flex flex-col sm:flex-row gap-3`}>
                 <input
                     type="text"
                     placeholder="Search users..."
@@ -766,7 +769,7 @@ const Settings: React.FC<SettingsProps> = ({ userRole, currentUserEmail, tenantI
             )}
 
             {/* Users Section */}
-            <div className="glass-card-static overflow-hidden">
+            <div className={`${statutoryView ? 'hidden' : ''} glass-card-static overflow-hidden`}>
                 <div className="p-4 border-b border-white/10">
                     <h2 className="text-lg font-semibold text-white flex items-center gap-2">
                         <Users size={20} />
@@ -822,7 +825,7 @@ const Settings: React.FC<SettingsProps> = ({ userRole, currentUserEmail, tenantI
                                         <td className="!text-center">
                                             <div className="flex flex-col items-center gap-1">
                                                 <span className={`badge-premium ${user.role === 'admin' ? 'badge-purple' : user.role === 'statutory_admin' ? 'badge-success' : user.role === 'petty_cash_manager' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold' : user.role === 'floor_supervisor' ? 'badge-warning' : 'badge-info'}`}>
-                                                    {user.role === 'admin' ? 'Admin' : user.role === 'statutory_admin' ? 'Statutory Admin' : user.role === 'petty_cash_manager' ? 'Petty Cash Handler' : user.role === 'kitchen_incharge' ? 'Kitchen In-charge' : user.role === 'floor_supervisor' ? 'Zone Sup' : 'Manager'}
+                                                    {displayRole(user.role) === 'admin' ? 'Admin' : user.role === 'petty_cash_manager' ? 'Petty Cash Handler' : user.role === 'kitchen_incharge' ? 'Kitchen In-charge' : user.role === 'floor_supervisor' ? 'Zone Sup' : 'Manager'}
                                                 </span>
                                                 {user.role === 'petty_cash_manager' && user.location && (
                                                     <span className="text-[11px] font-semibold text-amber-300/90 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">

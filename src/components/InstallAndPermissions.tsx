@@ -242,6 +242,27 @@ export const InstallAndPermissions: React.FC = () => {
     setShowPerms(false);
   };
 
+  /* Re-register an already-permitted phone quietly. This repairs deleted/expired
+     alert addresses after sign-in, app start and returning to the tab. */
+  useEffect(() => {
+    if (isEmbedded() || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const sync = () => {
+      if (document.visibilityState !== 'visible') return;
+      import('../services/fcmPushService')
+        .then((m) => m.syncFcmRegistration())
+        .then((r) => { if (r.status === 'registered') refreshPerms(); })
+        .catch(() => undefined);
+    };
+    const timer = window.setTimeout(sync, 1500);
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, [refreshPerms]);
+
   const allow = async (k: PermKey) => {
     setBusy(k);
     const status = await requestPerm(k);

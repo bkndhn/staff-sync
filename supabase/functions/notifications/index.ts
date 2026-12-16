@@ -2,7 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { findAppUserForAuth } from "../_shared/caller.ts";
 import webPush from "npm:web-push@3.6.7";
 import { fcmSendTo, fcmConfigured, type MuteKind } from "../_shared/fcm.ts";
-import { runAlertSchedules } from "./scheduled.ts";
+import { runAlertSchedules, claimRecipients } from "./scheduled.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -148,14 +148,19 @@ async function adminsOf(tenantId: string) {
   return data || [];
 }
 
-async function salaryCredit(tenantId: string, payload: any) {
+async function salaryCredit(tenantId: string, payload: any, statutoryOnly = false) {
   const m = Number(payload.month), y = Number(payload.year);
   const validMonthYear = typeof payload.monthYear === "string" && /^[A-Za-z]{3,9} \d{4}$/.test(payload.monthYear);
   const monthLabel = validMonthYear ? payload.monthYear
     : (Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(y) && y >= 2000 && y <= 2100 ? `${m}/${y}` : "this month");
-  const { data: staff } = await admin.from("staff").select("id, name")
+  let staffQuery = admin.from("staff").select("id, name")
     .eq("tenant_id", tenantId).eq("is_active", true);
-  const list = staff || [];
+  if (statutoryOnly) staffQuery = staffQuery.eq("is_statutory", true);
+  const { data: staff } = await staffQuery;
+  const eligible = staff || [];
+  // One alert per person per salary month, even if the button is clicked twice.
+  const claimed = await claimRecipients(admin, tenantId, `salary:${monthLabel}`, eligible.map((s) => `staff:${s.id}`));
+  const list = eligible.filter((s) => claimed.has(`staff:${s.id}`));
   const title = "Salary Credited 💸";
   // Fixed server-side wording: callers cannot inject custom text into salary alerts.
   const message = `Your salary for ${monthLabel} has been processed and credited.`;
@@ -163,7 +168,7 @@ async function salaryCredit(tenantId: string, payload: any) {
   await record(tenantId, "salary_credit", "staff", list.map((s) => ({
     staffId: s.id, title, message, type: "salary_disbursed", tabId: "salary",
   })), pushed);
-  return { recipients: list.length, pushed };
+  return { recipients: list.length, duplicatesSkipped: eligible.length - list.length, pushed };
 }
 
 async function uninformedLeave(tenantId: string, payload: any) {
@@ -426,8 +431,8 @@ Deno.serve(async (req) => {
 
     switch (action) {
       case "salary_credit": {
-        if (caller.role !== "admin") return json({ error: "Forbidden" }, 403);
-        return json({ success: true, ...(await salaryCredit(tenantId, body)) });
+        if (!["admin", "statutory_admin"].includes(caller.role)) return json({ error: "Forbidden" }, 403);
+        return json({ success: true, ...(await salaryCredit(tenantId, body, caller.role === "statutory_admin")) });
       }
       case "uninformed_leave":
         return json({ success: true, ...(await uninformedLeave(tenantId, body)) });

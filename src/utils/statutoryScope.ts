@@ -1,18 +1,16 @@
-import type { Role } from '@/types';
-
 /**
  * Statutory (labour-inspector) sign-ins see a normal company admin app: no "statutory"
  * wording, no extra login choices, no special navigation. This is the ONE place that
  * decides what is different for them — every screen and every server filter uses it.
  */
-export const STATUTORY_ROLES: Role[] = ['statutory_admin', 'statutory'];
+export const STATUTORY_ROLES = ['statutory_admin', 'statutory'];
 
 export function isStatutoryRole(role?: string | null): boolean {
-  return STATUTORY_ROLES.includes(role as Role);
+  return STATUTORY_ROLES.includes(role || '');
 }
 
 /** The role the interface should present: an ordinary company admin. */
-export function displayRole(role?: string | null): Role | string | undefined {
+export function displayRole(role?: string | null): string | undefined {
   return isStatutoryRole(role) ? 'admin' : role || undefined;
 }
 

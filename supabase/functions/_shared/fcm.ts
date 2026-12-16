@@ -2,6 +2,7 @@
 // Device tokens live in public.fcm_tokens (server-only table).
 // deno-lint-ignore-file no-explicit-any
 declare const Deno: { env: { get(name: string): string | undefined } };
+import { isStaleTokenError } from "./pushToken.ts";
 
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/firebase_messaging";
 
@@ -36,7 +37,11 @@ async function sendOne(token: string, p: FcmPayload): Promise<"ok" | "stale" | "
   });
   if (res.ok) return "ok";
   const text = await res.text();
-  if (res.status === 404 || (res.status === 400 && /UNREGISTERED|INVALID_ARGUMENT|registration token/i.test(text))) return "stale";
+  // Only a dead registration is forgotten. A malformed message or temporary Firebase
+  // rejection must not delete every phone's address and silently stop future alerts.
+  let providerError: unknown = text;
+  try { providerError = JSON.parse(text); } catch { /* keep the response text */ }
+  if (res.status === 404 || isStaleTokenError(providerError)) return "stale";
   console.error(`FCM send failed [${res.status}]: ${text.slice(0, 300)}`);
   return "error";
 }

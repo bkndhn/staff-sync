@@ -20,6 +20,11 @@ import {
   sanitizeLoanInsert,
 } from "./loanPolicy.ts";
 import { restrictToAllowlist } from "./writableFields.ts";
+import {
+  statutoryTableAllowed,
+  statutoryColumnsAllowed,
+  STATUTORY_HIDDEN_SETTING_KEYS,
+} from "../_shared/statutoryIsolation.ts";
 
 
 const corsHeaders = {
@@ -134,7 +139,7 @@ const ACL: Record<string, TableAcl> = {
   webhook_deliveries:           { read: ["admin","super_admin"], write: ["admin","super_admin"] },
 
   // ── Notification alerts ───────────────────────────────────────────────
-  notification_preferences:     { read: ["admin","manager","super_admin"], write: ["admin","manager","super_admin"] },
+  notification_preferences:     { read: ["admin","manager","super_admin","statutory_admin"], write: ["admin","manager","super_admin"] },
   alert_schedules:              { read: ["admin","manager","super_admin"], write: ["admin","manager","super_admin"] },
   notification_log:             { read: ["admin","manager","super_admin"], write: ["admin","super_admin"] },
 };
@@ -498,6 +503,30 @@ Deno.serve(async (req) => {
     const scopeFilters: Filter[] = [];
     const tenantCol = acl.tenantIdCol || "tenant_id";
     if (tenantId) scopeFilters.push({ col: tenantCol, op: "eq", val: tenantId });
+
+    // Statutory sign-in: server-enforced staff isolation, not just a filtered screen.
+    // No embedded relations: PostgREST would otherwise return unscoped child rows.
+    let statutoryStaffIds: Set<string> | null = null;
+    if (role === "statutory_admin") {
+      const denyS = (msg: string) => new Response(JSON.stringify({ error: msg }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (!statutoryTableAllowed(body.table, acl.staffIdCol)) return denyS("This record is not available");
+      if (!statutoryColumnsAllowed(body.columns)) return denyS("Embedded records are not available");
+      const { data: scopedStaff, error: scopedError } = await admin.from("staff").select("id")
+        .eq("tenant_id", tenantId).eq("is_statutory", true).limit(10000);
+      if (scopedError) return denyS("Staff access could not be verified");
+      statutoryStaffIds = new Set((scopedStaff || []).map((s) => String(s.id)));
+      if (acl.staffIdCol) {
+        scopeFilters.push({
+          col: acl.staffIdCol,
+          op: "in",
+          val: statutoryStaffIds.size ? [...statutoryStaffIds] : ["00000000-0000-0000-0000-000000000000"],
+        });
+      }
+      if (body.table === "app_settings") {
+        for (const key of STATUTORY_HIDDEN_SETTING_KEYS) scopeFilters.push({ col: "key", op: "neq", val: key });
+      }
+    }
     if (role === "manager" && acl.locationCol && user.location) {
       scopeFilters.push({ col: acl.locationCol, op: "eq", val: user.location });
     }
@@ -583,6 +612,15 @@ Deno.serve(async (req) => {
     if (body.op !== "select" && body.op !== "delete" && body.values !== undefined) {
       const rows = (Array.isArray(body.values) ? body.values : [body.values]) as Array<Record<string, unknown>>;
       const err = sanitizeWriteRows(body.table, rows, role) ?? restrictToAllowlist(body.table, role, rows);
+      if (role === "statutory_admin" && acl.staffIdCol && (body.op === "insert" || body.op === "upsert")) {
+        for (const r of rows) {
+          const staffId = r[acl.staffIdCol];
+          if (typeof staffId !== "string" || !statutoryStaffIds?.has(staffId)) {
+            return new Response(JSON.stringify({ error: "This staff member is outside your allowed records" }),
+              { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          }
+        }
+      }
       // Payout batches: who created/approved/exported/completed is always the signed-in
       // person (never client-supplied), so the "approver ≠ creator" DB rule can't be faked.
       if (!err && body.table === "payout_batches") {

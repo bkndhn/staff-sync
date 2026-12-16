@@ -11,8 +11,8 @@ import {
   STAFF_KINDS,
   to12h,
   isAttendancePut,
-  staffDaySummary,
 } from "../_shared/alertSlots.ts";
+import { buildStaffBriefing } from "../_shared/dailyBriefing.ts";
 import type { MuteKind } from "../_shared/fcm.ts";
 import { shouldAlert as shouldAlertDoc, daysLeft as docDaysLeft } from "../_shared/docExpiry.ts";
 
@@ -236,6 +236,36 @@ export async function runBuiltinAlerts(admin: any, push: Push, record: RecordFn)
       const users = await managersFor(admin, tenantId, ["admin", "manager", "supervisor", "floor_supervisor"]);
       const groups = byScope(users);
 
+      // The personal daily briefing also carries month-to-date attendance and leave.
+      // Fetch these only for the 7 PM tick; no extra notification is sent.
+      const monthStart = `${now.date.slice(0, 8)}01`;
+      const tomorrow = new Date(Date.parse(`${now.date}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10);
+      const [{ data: monthAtt }, { data: leaveRows }] = due.some((d) => d.kind === "daily_digest")
+        ? await Promise.all([
+          admin.from("attendance").select("staff_id, status, attendance_value").eq("tenant_id", tenantId)
+            .gte("date", monthStart).lte("date", now.date).limit(20000),
+          admin.from("leave_requests").select("staff_id, status, leave_date, leave_end_date").eq("tenant_id", tenantId).limit(10000),
+        ])
+        : [{ data: [] }, { data: [] }];
+      const monthCounts = new Map<string, { present: number; absent: number }>();
+      for (const a of monthAtt || []) {
+        const count = monthCounts.get(a.staff_id) || { present: 0, absent: 0 };
+        const status = String(a.status || "").toLowerCase();
+        if (Number(a.attendance_value) > 0 || status === "present" || status === "half day") count.present++;
+        else if (status.includes("absent") || (!status.includes("leave") && Number(a.attendance_value) === 0)) count.absent++;
+        monthCounts.set(a.staff_id, count);
+      }
+      const pendingLeave = new Map<string, number>();
+      const leaveTomorrow = new Set<string>();
+      for (const l of leaveRows || []) {
+        if (String(l.status).toLowerCase() === "pending") pendingLeave.set(l.staff_id, (pendingLeave.get(l.staff_id) || 0) + 1);
+        if (String(l.status).toLowerCase() === "approved") {
+          const start = String(l.leave_date || "").slice(0, 10);
+          const end = String(l.leave_end_date || start).slice(0, 10);
+          if (start <= tomorrow && end >= tomorrow) leaveTomorrow.add(l.staff_id);
+        }
+      }
+
       for (const d of due) {
         let recipients = 0, pushed = 0;
         if (d.kind === "flex_morning" || d.kind === "flex_evening") {
@@ -296,7 +326,20 @@ export async function runBuiltinAlerts(admin: any, push: Push, record: RecordFn)
             const a = first.get(s.id);
             const b = a && lastKind.get(s.id) === "out" ? last.get(s.id)! : null;
             const minutes = a ? Math.max(0, ((b ? new Date(b).getTime() : Date.now()) - new Date(a).getTime()) / 60000) : 0;
-            const msg = staffDaySummary({ status: statusOf.get(s.id) || null, inTime: a ? hm(a, tz) : null, outTime: b ? hm(b, tz) : null, minutes });
+            const counts = monthCounts.get(s.id) || { present: 0, absent: 0 };
+            const msg = buildStaffBriefing({
+              name: s.name,
+              day: {
+                status: statusOf.get(s.id) || null,
+                checkIn: a ? hm(a, tz) : null,
+                checkOut: b ? hm(b, tz) : null,
+                workedMinutes: minutes,
+              },
+              monthPresent: counts.present,
+              monthAbsent: counts.absent,
+              pendingLeave: pendingLeave.get(s.id) || 0,
+              approvedLeaveTomorrow: leaveTomorrow.has(s.id),
+            });
             const p = await push([{ staffId: s.id }], { ...msg, actionUrl: "/?tab=attendance" }, "report");
             await record(tenantId, "builtin_staff_daily", "staff", [{ staffId: s.id, title: msg.title, message: msg.body, type: "staff_daily", tabId: "attendance" }], p);
             recipients++; pushed += p;

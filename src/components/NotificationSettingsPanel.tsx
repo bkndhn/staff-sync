@@ -39,7 +39,7 @@ const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label
   </div>
 );
 
-export const NotificationSettingsPanel: React.FC = () => {
+export const NotificationSettingsPanel: React.FC<{ hideAdvanced?: boolean }> = ({ hideAdvanced = false }) => {
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
@@ -47,6 +47,8 @@ export const NotificationSettingsPanel: React.FC = () => {
   const [logs, setLogs] = useState<NotificationLogEntry[]>([]);
   const [showLog, setShowLog] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [salaryMonth, setSalaryMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [deviceMsg, setDeviceMsg] = useState<string | null>(isFcmRegisteredHere() ? PUSH_MESSAGES.registered : null);
 
   const enableThisDevice = async () => {
@@ -90,14 +92,19 @@ export const NotificationSettingsPanel: React.FC = () => {
   const runNow = async (kind: 'summary' | 'salary') => {
     setBusy(kind);
     setError(null);
+    setActionMessage(null);
     try {
       if (kind === 'summary') {
-        await notificationAlertsService.sendDailySummaryNow();
+        const result = await notificationAlertsService.sendDailySummaryNow();
+        setActionMessage(`Attendance summary sent to ${result?.pushed ?? 0} phone(s).`);
       } else {
-        const now = new Date();
-        await notificationAlertsService.broadcastSalaryCredit({
-          monthYear: `${now.toLocaleString(undefined, { month: 'long' })} ${now.getFullYear()}`,
-        });
+        const [year, month] = salaryMonth.split('-').map(Number);
+        const result = await notificationAlertsService.broadcastSalaryCredit({ month, year });
+        setActionMessage(
+          result?.recipients
+            ? `Salary credited alert sent to ${result.recipients} staff (${result.pushed ?? 0} phone(s)).`
+            : `Already sent for this month${result?.duplicatesSkipped ? ` to ${result.duplicatesSkipped} staff` : ''}; no duplicate alerts were sent.`,
+        );
       }
       if (showLog) loadLogs();
     } catch (err) {
@@ -183,10 +190,27 @@ export const NotificationSettingsPanel: React.FC = () => {
 
       <Toggle
         label="Salary credit notifications"
-        hint="Notify every staff member when their salary is disbursed."
+        hint="Notify every available staff member when their salary is credited."
         checked={prefs.salaryCreditEnabled}
         onChange={(v) => update({ salaryCreditEnabled: v })}
       />
+      <div className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--glass-border)]">
+        <p className="text-sm font-medium text-[var(--text-primary)]">One daily staff briefing</p>
+        <p className="text-xs text-[var(--text-muted)]">At 7 PM each staff member receives today’s hours, this month’s attendance and leave status — once only.</p>
+      </div>
+      <label className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--glass-border)]">
+        <span>
+          <span className="block text-sm font-medium text-[var(--text-primary)]">Salary month</span>
+          <span className="block text-xs text-[var(--text-muted)]">A second click for the same month will not resend it.</span>
+        </span>
+        <input
+          type="month"
+          aria-label="Salary month"
+          value={salaryMonth}
+          onChange={(e) => setSalaryMonth(e.target.value)}
+          className="input-premium w-36"
+        />
+      </label>
 
       <div className="flex flex-wrap gap-2">
         <button
@@ -205,29 +229,36 @@ export const NotificationSettingsPanel: React.FC = () => {
           className="btn-secondary text-xs flex items-center gap-1.5 disabled:opacity-50"
         >
           {busy === 'salary' ? <Loader2 size={12} className="animate-spin" /> : <Bell size={12} />}
-          Broadcast salary credit
+          Send salary credited alert
         </button>
-        <button
-          type="button"
-          onClick={() => setShowLog((v) => !v)}
-          className="btn-secondary text-xs flex items-center gap-1.5"
-        >
-          <History size={12} /> {showLog ? 'Hide' : 'View'} notification log
-        </button>
+        {!hideAdvanced && (
+          <button
+            type="button"
+            onClick={() => setShowLog((v) => !v)}
+            className="btn-secondary text-xs flex items-center gap-1.5"
+          >
+            <History size={12} /> {showLog ? 'Hide' : 'View'} notification log
+          </button>
+        )}
       </div>
 
-      <div className="pt-2 border-t border-[var(--glass-border)]">
-        <AlertSchedulesPanel />
-      </div>
+      {!hideAdvanced && (
+        <div className="pt-2 border-t border-[var(--glass-border)]">
+          <AlertSchedulesPanel />
+        </div>
+      )}
 
       {saved && (
         <p className="text-xs text-emerald-500 flex items-center gap-1"><Check size={12} /> Saved</p>
+      )}
+      {actionMessage && (
+        <p className="text-xs text-emerald-500 flex items-center gap-1"><Check size={12} /> {actionMessage}</p>
       )}
       {error && (
         <p className="text-xs text-red-500 flex items-center gap-1"><AlertTriangle size={12} /> {error}</p>
       )}
 
-      {showLog && (
+      {!hideAdvanced && showLog && (
         <div className="rounded-lg border border-[var(--glass-border)] divide-y divide-[var(--glass-border)] max-h-72 overflow-y-auto">
           {logs.length === 0 ? (
             <p className="p-3 text-xs text-[var(--text-muted)]">No notifications sent yet.</p>

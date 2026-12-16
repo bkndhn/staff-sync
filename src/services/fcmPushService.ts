@@ -16,10 +16,11 @@ const firebaseConfig = {
 
 /** Separate scope so it never clashes with the app's main offline worker. */
 const SW_SCOPE = '/firebase-cloud-messaging-push-scope';
+const SYNC_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
 export type PushResult =
   | { status: 'registered' }
-  | { status: 'not-configured' | 'unsupported' | 'open-in-new-tab' | 'denied' | 'not-signed-in' | 'failed'; detail?: string };
+  | { status: 'not-configured' | 'unsupported' | 'open-in-new-tab' | 'denied' | 'not-signed-in' | 'failed' | 'not-due'; detail?: string };
 
 export const fcmConfigured = () =>
   Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId && vapidKey && firebaseConfig.messagingSenderId);
@@ -32,30 +33,51 @@ export const PUSH_MESSAGES: Record<PushResult['status'], string> = {
   denied: 'Alerts are blocked. Allow notifications for this site in your browser settings, then try again.',
   'not-signed-in': 'Please sign in again, then turn on alerts.',
   failed: 'Could not turn on alerts. Please try again.',
+  'not-due': 'Phone alerts are already on for this device.',
 };
 
-// Call from a click handler: browsers ignore permission requests without a user gesture.
-export async function enableFcmPush(): Promise<PushResult> {
+async function identityKey(headers: Record<string, string>): Promise<string> {
+  const token = headers['x-session-token'] || headers.Authorization || '';
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    return Array.from(new Uint8Array(digest)).slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return 'this-device';
+  }
+}
+
+async function registerThisDevice(requestPermission: boolean, force = false): Promise<PushResult> {
   if (!fcmConfigured()) return { status: 'not-configured' };
   if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
     return { status: 'unsupported' };
   }
+  if (window.top !== window.self) return { status: 'open-in-new-tab' };
+  // Silent repair never asks for permission; the visible Turn on button does.
+  if (!requestPermission && Notification.permission !== 'granted') return { status: 'denied' };
+
   const { isSupported, getMessaging, getToken } = await import('firebase/messaging');
   if (!(await isSupported().catch(() => false))) return { status: 'unsupported' };
-  if (window.top !== window.self) return { status: 'open-in-new-tab' };
 
-  const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  const permission = Notification.permission === 'granted'
+    ? 'granted'
+    : requestPermission ? await Notification.requestPermission() : Notification.permission;
   if (permission !== 'granted') return { status: 'denied' };
 
   const headers = await functionAuthHeaders();
   if (!headers) return { status: 'not-signed-in' };
+  const syncKey = `fcm:last-sync:${await identityKey(headers)}`;
+  if (!force && !requestPermission) {
+    try {
+      if (Date.now() - Number(localStorage.getItem(syncKey) || 0) < SYNC_INTERVAL_MS) return { status: 'not-due' };
+    } catch { /* private browsing: still try */ }
+  }
 
   try {
     const { initializeApp, getApps } = await import('firebase/app');
     const app = getApps()[0] || initializeApp(firebaseConfig);
     const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: SW_SCOPE });
     const token = await getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: registration });
-    if (!token) return { status: 'denied' };
+    if (!token) return { status: 'failed', detail: 'Firebase returned no device token' };
 
     const res = await fetch(`${FUNCTIONS_BASE}/notifications`, {
       method: 'POST',
@@ -69,12 +91,33 @@ export async function enableFcmPush(): Promise<PushResult> {
     });
     if (res.status === 401) return { status: 'not-signed-in' };
     if (!res.ok) return { status: 'failed', detail: await res.text().catch(() => '') };
-    try { localStorage.setItem('fcm:registered', '1'); } catch { /* ignore */ }
+    try {
+      localStorage.setItem('fcm:registered', '1');
+      localStorage.setItem(syncKey, String(Date.now()));
+    } catch { /* ignore */ }
     return { status: 'registered' };
   } catch (e) {
     console.error('Phone alert setup failed:', e);
     return { status: 'failed', detail: (e as Error).message };
   }
+}
+
+// Call from a click handler: browsers ignore permission requests without a user gesture.
+export async function enableFcmPush(): Promise<PushResult> {
+  return registerThisDevice(true, true);
+}
+
+let syncInFlight: Promise<PushResult> | null = null;
+/**
+ * Re-save this phone's alert address after sign-in, app start and returning to the tab.
+ * A token deleted by Firebase or by an earlier server error therefore heals automatically.
+ * No prompt, no staff notification, and at most one registration per person every 12 hours.
+ */
+export function syncFcmRegistration(force = false): Promise<PushResult> {
+  if (!syncInFlight || force) {
+    syncInFlight = registerThisDevice(false, force).finally(() => { syncInFlight = null; });
+  }
+  return syncInFlight;
 }
 
 export const isFcmRegisteredHere = () => {

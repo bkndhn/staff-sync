@@ -12,6 +12,7 @@ import { mergeAttendance } from "../_shared/attendanceMerge.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { deviceTokenFor, tenantFromDeviceToken } from "../_shared/deviceToken.ts";
 import { resolveCaller } from "../_shared/caller.ts";
+import { wallClock } from "../_shared/deviceTime.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -41,11 +42,9 @@ function pickDeviceId(p: IncomingPunch): string | null {
   return String(v).trim();
 }
 
-function pickTime(p: IncomingPunch): Date | null {
+function pickTime(p: IncomingPunch): string | null {
   const v = p.timestamp ?? p.time ?? p.recordTime;
-  if (!v) return null;
-  const d = new Date(v);
-  return isNaN(d.getTime()) ? null : d;
+  return v ? String(v).trim() : null;
 }
 
 function normalizeKind(raw?: string): "in" | "out" | "break_in" | "break_out" | "unknown" {
@@ -88,6 +87,10 @@ Deno.serve(async (req) => {
     if (req.method !== "POST") {
       return json({ error: "Method not allowed" }, 405);
     }
+
+    const { data: tzPref } = await admin.from("notification_preferences")
+      .select("timezone").eq("tenant_id", tenantId).limit(1).maybeSingle();
+    const deviceTimeZone = tzPref?.timezone || "Asia/Kolkata";
 
     let body: any;
     try {
@@ -160,8 +163,9 @@ Deno.serve(async (req) => {
 
     for (const p of list) {
       const dev = pickDeviceId(p);
-      const t = pickTime(p);
-      if (!dev || !t) {
+      const rawTime = pickTime(p);
+      const clock = rawTime ? wallClock(rawTime, deviceTimeZone) : null;
+      if (!dev || !clock) {
         skipped++;
         errors.push({ punch: p, reason: !dev ? "missing device_id" : "missing/invalid timestamp" });
         continue;
@@ -173,8 +177,9 @@ Deno.serve(async (req) => {
         continue;
       }
       const kind = normalizeKind(p.kind ?? p.direction);
-      const date = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
-      const time = `${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
+      const date = clock.date;
+      const seconds = Number(rawTime?.match(/[T ]\d{2}:\d{2}:(\d{2})/)?.[1] || 0);
+      const time = `${pad(Math.floor(clock.minutes / 60))}:${pad(clock.minutes % 60)}:${pad(seconds)}`;
       const deviceLabel = p.device_name ?? p.deviceName ?? null;
 
       // 120-second rapid double-punch check
@@ -189,7 +194,7 @@ Deno.serve(async (req) => {
       if (existing && existing.event_time) {
         const [eh, em, es] = existing.event_time.split(":").map(Number);
         const prevSecs = eh * 3600 + em * 60 + (es || 0);
-        const currSecs = t.getHours() * 3600 + t.getMinutes() * 60 + t.getSeconds();
+        const currSecs = clock.minutes * 60 + seconds;
         if (Math.abs(currSecs - prevSecs) < 120) {
           skipped++;
           errors.push({ staff: s.name, time, reason: "rapid double-tap within 120s (deduplicated)" });

@@ -3,7 +3,7 @@
  * attendance, and leave. Shared wording rules live here so they can be tested
  * without sending a single notification.
  */
-export const STAFF_BRIEFING_TIME = '20:30';
+export const STAFF_BRIEFING_TIME = '19:00';
 
 export interface BriefingDay {
   status?: string | null;
