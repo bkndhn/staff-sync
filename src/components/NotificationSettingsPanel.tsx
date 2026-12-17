@@ -101,7 +101,9 @@ export const NotificationSettingsPanel: React.FC<{ hideAdvanced?: boolean }> = (
         const [year, month] = salaryMonth.split('-').map(Number);
         const result = await notificationAlertsService.broadcastSalaryCredit({ month, year });
         setActionMessage(
-          result?.recipients
+          result?.skipped
+            ? 'Salary credit notifications are switched off.'
+            : result?.recipients
             ? `Salary credited alert sent to ${result.recipients} staff (${result.pushed ?? 0} phone(s)).`
             : `Already sent for this month${result?.duplicatesSkipped ? ` to ${result.duplicatesSkipped} staff` : ''}; no duplicate alerts were sent.`,
         );
@@ -142,6 +144,7 @@ export const NotificationSettingsPanel: React.FC<{ hideAdvanced?: boolean }> = (
         </button>
       </div>
       <PhoneAlertSwitches kinds={['report']} />
+      {!hideAdvanced && <>
       <Toggle
         label="Punch IN / OUT alerts to staff"
         hint="Each staff member gets a phone alert when their punch is saved. Staff can also turn it off on their own phone."
@@ -194,6 +197,7 @@ export const NotificationSettingsPanel: React.FC<{ hideAdvanced?: boolean }> = (
         checked={prefs.salaryCreditEnabled}
         onChange={(v) => update({ salaryCreditEnabled: v })}
       />
+      </>}
       <div className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--glass-border)]">
         <p className="text-sm font-medium text-[var(--text-primary)]">One daily staff briefing</p>
         <p className="text-xs text-[var(--text-muted)]">At 7 PM each staff member receives today’s hours, this month’s attendance and leave status — once only.</p>
@@ -213,7 +217,7 @@ export const NotificationSettingsPanel: React.FC<{ hideAdvanced?: boolean }> = (
       </label>
 
       <div className="flex flex-wrap gap-2">
-        <button
+        {!hideAdvanced && <button
           type="button"
           onClick={() => runNow('summary')}
           disabled={busy !== null}
@@ -221,11 +225,11 @@ export const NotificationSettingsPanel: React.FC<{ hideAdvanced?: boolean }> = (
         >
           {busy === 'summary' ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
           Send attendance summary now
-        </button>
+        </button>}
         <button
           type="button"
           onClick={() => runNow('salary')}
-          disabled={busy !== null}
+          disabled={busy !== null || !prefs.salaryCreditEnabled || !salaryMonth}
           className="btn-secondary text-xs flex items-center gap-1.5 disabled:opacity-50"
         >
           {busy === 'salary' ? <Loader2 size={12} className="animate-spin" /> : <Bell size={12} />}

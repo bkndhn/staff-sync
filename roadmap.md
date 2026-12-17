@@ -53,3 +53,17 @@
 - [x] HR record change logging, immutable punches, payroll locks, session-aware audit reads; rollback checks pass
 
 - [ ] Signed-in phone Clock In and swap UI readback (blocked: external Supabase sign-in session unavailable to testing tools).
+
+## Alerts and device reliability
+- [x] Verify Firebase connection and alert format without delivering notifications.
+- [x] Repair phone registration on sign-in and return to the app; preserve healthy tokens on unrelated send errors.
+- [x] Settings salary-credit alert uses the current session, a validated month, and per-person monthly duplicate protection.
+- [x] One 7 PM personal briefing covering hours, monthly attendance and leave; focused rules tested.
+- [x] Restricted administrator wording and server-side staff isolation, including reassignment protection.
+- [x] Device wall-clock and iClock IN/OUT handling checked; fingerprint server typechecks and rule tests passed.
+- [x] Settings salary-button feedback checked with simulated administrator accounts; no real notifications sent.
+- [ ] Confirm an alert on a real phone after staff enable notifications in the published app.
+- [ ] Confirm a hardware fingerprint punch and third-party machine sync with connected devices.
+- [x] Final servers deployed; live Firebase status is configured, validation-only request passed, and unauthenticated salary/device/fingerprint calls refused.
+
+- Competitive feature suggestions to evaluate: recruitment and offer tracking; performance goals and reviews; training and certification assignments; employee onboarding/offboarding asset checklists.

@@ -30,7 +30,6 @@ async function sendOne(token: string, p: FcmPayload): Promise<"ok" | "stale" | "
         data: { actionUrl: p.actionUrl || "/" },
         webpush: {
           notification: { icon: "/icon-192.png", badge: "/icon-192.png" },
-          fcm_options: { link: p.actionUrl || "/" },
         },
       },
     }),
@@ -41,7 +40,7 @@ async function sendOne(token: string, p: FcmPayload): Promise<"ok" | "stale" | "
   // rejection must not delete every phone's address and silently stop future alerts.
   let providerError: unknown = text;
   try { providerError = JSON.parse(text); } catch { /* keep the response text */ }
-  if (res.status === 404 || isStaleTokenError(providerError)) return "stale";
+  if (isStaleTokenError(providerError)) return "stale";
   console.error(`FCM send failed [${res.status}]: ${text.slice(0, 300)}`);
   return "error";
 }

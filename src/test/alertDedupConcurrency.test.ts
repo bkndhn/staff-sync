@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { claimRecipients } from '../../supabase/functions/notifications/scheduled';
+import { claimRecipients, pruneTimedClaims } from '../../supabase/functions/notifications/scheduled';
 
 /** In-memory stand-in for builtin_alert_sends with its (tenant, slot, recipient) primary key. */
 function fakeDb(opts: { fail?: boolean } = {}) {
@@ -40,5 +40,19 @@ describe('built-in alert already-sent records', () => {
   });
   it('if the record cannot be saved, nobody is alerted (no double-send risk)', async () => {
     expect((await claimRecipients(fakeDb({ fail: true }), 'T1', 'S1', people)).size).toBe(0);
+  });
+  it('keeps salary-month duplicate claims when old timed claims are removed', async () => {
+    let rows = [
+      { slot_key: 'salary:2026-11', created_at: '2026-11-01T00:00:00Z' },
+      { slot_key: '2026-11-01T19:00#daily_digest', created_at: '2026-11-01T00:00:00Z' },
+    ];
+    const db = { from: () => ({ delete: () => ({ lt: (_column: string, cutoff: string) => ({
+      not: async (column: string, operator: string, pattern: string) => {
+        expect([column, operator, pattern]).toEqual(['slot_key', 'like', 'salary:%']);
+        rows = rows.filter(r => r.created_at >= cutoff || r.slot_key.startsWith('salary:'));
+      },
+    }) }) }) };
+    await pruneTimedClaims(db);
+    expect(rows.map(r => r.slot_key)).toEqual(['salary:2026-11']);
   });
 });

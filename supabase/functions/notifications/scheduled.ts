@@ -184,12 +184,19 @@ export async function runAlertSchedules(admin: any, push: Push, record: RecordFn
   results.push(...(await runDocExpiryAlerts(admin, push, record)));
   // Keep the run log small: drop entries older than 14 days.
   await admin.from("alert_runs").delete().lt("created_at", new Date(Date.now() - 14 * 86400_000).toISOString());
-  await admin.from("builtin_alert_sends").delete().lt("created_at", new Date(Date.now() - 14 * 86400_000).toISOString());
+  await pruneTimedClaims(admin);
   return results;
 }
 
 const hm = (iso: string, tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
 const fmtH = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, "0")}m`;
+
+/** Salary month claims must survive timed-alert cleanup or old salaries can be resent. */
+export async function pruneTimedClaims(admin: any) {
+  await admin.from("builtin_alert_sends").delete()
+    .lt("created_at", new Date(Date.now() - 14 * 86400_000).toISOString())
+    .not("slot_key", "like", "salary:%");
+}
 
 /** Claims (tenant, slot, recipient) before sending; returns only recipients not already sent this slot. */
 export async function claimRecipients(admin: any, tenantId: string, slotKey: string, keys: string[]): Promise<Set<string>> {

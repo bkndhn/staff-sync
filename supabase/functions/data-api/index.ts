@@ -612,8 +612,9 @@ Deno.serve(async (req) => {
     if (body.op !== "select" && body.op !== "delete" && body.values !== undefined) {
       const rows = (Array.isArray(body.values) ? body.values : [body.values]) as Array<Record<string, unknown>>;
       const err = sanitizeWriteRows(body.table, rows, role) ?? restrictToAllowlist(body.table, role, rows);
-      if (role === "statutory_admin" && acl.staffIdCol && (body.op === "insert" || body.op === "upsert")) {
+      if (role === "statutory_admin" && acl.staffIdCol) {
         for (const r of rows) {
+          if (body.op === "update" && !(acl.staffIdCol in r)) continue;
           const staffId = r[acl.staffIdCol];
           if (typeof staffId !== "string" || !statutoryStaffIds?.has(staffId)) {
             return new Response(JSON.stringify({ error: "This staff member is outside your allowed records" }),

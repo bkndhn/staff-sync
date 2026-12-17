@@ -14,6 +14,12 @@ describe('FCM token recovery', () => {
     expect(isStaleTokenError({ details: [{ errorCode: 'QUOTA_EXCEEDED' }] })).toBe(false);
   });
 
+  it('reads the real Firebase error envelope without deleting tokens for other errors', () => {
+    expect(isStaleTokenError({ error: { details: [{ errorCode: 'UNREGISTERED' }] } })).toBe(true);
+    expect(isStaleTokenError({ error: { status: 'NOT_FOUND', message: 'Project not found' } })).toBe(false);
+    expect(isStaleTokenError({ error: { details: [{ errorCode: 'INVALID_ARGUMENT' }] } })).toBe(false);
+  });
+
   it('keeps browser and server stale-token rules identical', () => {
     expect(readFileSync('src/utils/pushToken.ts', 'utf8'))
       .toBe(readFileSync('supabase/functions/_shared/pushToken.ts', 'utf8'));

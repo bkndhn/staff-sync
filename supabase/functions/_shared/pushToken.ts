@@ -8,6 +8,8 @@ export const STALE_TOKEN_ERRORS = new Set(['UNREGISTERED', 'INVALID_REGISTRATION
 
 /** Read the FCM error code out of the gateway's error payload. */
 export function tokenErrorCode(error: unknown): string {
+  const nested = (error as { error?: unknown })?.error;
+  if (nested && nested !== error) return tokenErrorCode(nested);
   const details = (error as { details?: Array<{ errorCode?: string }> })?.details;
   const code = details?.find((d) => d?.errorCode)?.errorCode;
   if (code) return code.toUpperCase();

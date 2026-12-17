@@ -256,10 +256,12 @@ export const InstallAndPermissions: React.FC = () => {
     const timer = window.setTimeout(sync, 1500);
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('focus', sync);
+    window.addEventListener('app-signed-in', sync);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('focus', sync);
+      window.removeEventListener('app-signed-in', sync);
     };
   }, [refreshPerms]);
 

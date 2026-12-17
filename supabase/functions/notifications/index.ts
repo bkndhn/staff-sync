@@ -3,6 +3,7 @@ import { findAppUserForAuth } from "../_shared/caller.ts";
 import webPush from "npm:web-push@3.6.7";
 import { fcmSendTo, fcmConfigured, type MuteKind } from "../_shared/fcm.ts";
 import { runAlertSchedules, claimRecipients } from "./scheduled.ts";
+import { salaryAlertMonth, salaryAlertRoleAllowed } from "../_shared/salaryAlert.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -149,17 +150,20 @@ async function adminsOf(tenantId: string) {
 }
 
 async function salaryCredit(tenantId: string, payload: any, statutoryOnly = false) {
-  const m = Number(payload.month), y = Number(payload.year);
-  const validMonthYear = typeof payload.monthYear === "string" && /^[A-Za-z]{3,9} \d{4}$/.test(payload.monthYear);
-  const monthLabel = validMonthYear ? payload.monthYear
-    : (Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(y) && y >= 2000 && y <= 2100 ? `${m}/${y}` : "this month");
+  const salaryMonth = salaryAlertMonth(payload);
+  if (!salaryMonth) throw new Error("Choose a valid salary month");
+  const monthLabel = salaryMonth.label;
+  const { data: prefs, error: prefsError } = await admin.from("notification_preferences")
+    .select("salary_credit_enabled").eq("tenant_id", tenantId).maybeSingle();
+  if (prefsError) throw prefsError;
+  if (prefs?.salary_credit_enabled === false) return { recipients: 0, pushed: 0, skipped: true, reason: "salary_alerts_off" };
   let staffQuery = admin.from("staff").select("id, name")
     .eq("tenant_id", tenantId).eq("is_active", true);
   if (statutoryOnly) staffQuery = staffQuery.eq("is_statutory", true);
   const { data: staff } = await staffQuery;
   const eligible = staff || [];
   // One alert per person per salary month, even if the button is clicked twice.
-  const claimed = await claimRecipients(admin, tenantId, `salary:${monthLabel}`, eligible.map((s) => `staff:${s.id}`));
+  const claimed = await claimRecipients(admin, tenantId, `salary:${salaryMonth.key}`, eligible.map((s) => `staff:${s.id}`));
   const list = eligible.filter((s) => claimed.has(`staff:${s.id}`));
   const title = "Salary Credited 💸";
   // Fixed server-side wording: callers cannot inject custom text into salary alerts.
@@ -424,14 +428,17 @@ Deno.serve(async (req) => {
     if (action === "punctuality" && caller?.is_active && caller.tenant_id) {
       return json({ success: true, ...(await punctuality(caller.tenant_id, body)) });
     }
-    if (!caller?.is_active || !["admin", "manager", "supervisor", "floor_supervisor"].includes(caller.role)) {
+    if (!caller?.is_active || !["admin", "manager", "supervisor", "floor_supervisor", "statutory_admin"].includes(caller.role)) {
       return json({ error: "Unauthorized" }, 401);
     }
     const tenantId = caller.tenant_id;
+    if (!tenantId) return json({ error: "No company assigned" }, 403);
+    if (caller.role === "statutory_admin" && action !== "salary_credit") return json({ error: "Forbidden" }, 403);
 
     switch (action) {
       case "salary_credit": {
-        if (!["admin", "statutory_admin"].includes(caller.role)) return json({ error: "Forbidden" }, 403);
+        if (!salaryAlertRoleAllowed(caller.role)) return json({ error: "Forbidden" }, 403);
+        if (!salaryAlertMonth(body)) return json({ error: "Choose a valid salary month" }, 400);
         return json({ success: true, ...(await salaryCredit(tenantId, body, caller.role === "statutory_admin")) });
       }
       case "uninformed_leave":

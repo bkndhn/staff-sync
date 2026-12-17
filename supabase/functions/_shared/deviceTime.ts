@@ -10,10 +10,12 @@ export function wallClock(value: string, timeZone: string): { date: string; minu
     /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/,
   );
   if (match) {
-    const [, y, m, d, hh, mm] = match;
+    const [, y, m, d, hh, mm, ss] = match;
     const hours = Number(hh);
     const minutes = Number(mm);
-    if (hours > 23 || minutes > 59) return null;
+    const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+    if (hours > 23 || minutes > 59 || Number(ss || 0) > 59 ||
+        date.getUTCFullYear() !== Number(y) || date.getUTCMonth() + 1 !== Number(m) || date.getUTCDate() !== Number(d)) return null;
     return { date: `${y}-${m}-${d}`, minutes: hours * 60 + minutes };
   }
   // No time part at all — interpret in the company timezone.

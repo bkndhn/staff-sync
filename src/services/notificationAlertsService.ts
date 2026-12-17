@@ -1,8 +1,4 @@
-import { dataApi } from '../lib/dataApi';
-
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://nsmppwnpdxomjmgrtqka.supabase.co';
-const PUBLISHABLE_KEY =
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+import { dataApi, FUNCTIONS_BASE, functionAuthHeaders } from '../lib/dataApi';
 
 export interface NotificationPreferences {
   id?: string;
@@ -36,28 +32,12 @@ const DEFAULT_PREFS: NotificationPreferences = {
   punchAlertsEnabled: true,
 };
 
-const getSessionToken = (): string | null => {
-  try {
-    const direct = localStorage.getItem('sessionToken');
-    if (direct) return direct;
-    const saved = localStorage.getItem('staffManagementLogin');
-    return saved ? JSON.parse(saved)?.sessionToken || null : null;
-  } catch {
-    return null;
-  }
-};
-
 async function callFunction(payload: Record<string, unknown>): Promise<any> {
-  const token = getSessionToken();
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/notifications`, {
+  const headers = await functionAuthHeaders();
+  if (!headers) throw new Error('Please sign in again before sending alerts.');
+  const res = await fetch(`${FUNCTIONS_BASE}/notifications`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: PUBLISHABLE_KEY,
-      ...(token
-        ? { 'x-session-token': token, ...(token.startsWith('eyJ') ? { Authorization: `Bearer ${token}` } : {}) }
-        : {}),
-    },
+    headers,
     body: JSON.stringify(payload),
   });
   const json = await res.json().catch(() => ({}));

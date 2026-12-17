@@ -589,6 +589,7 @@ function App() {
       }
     }
     setUser(enriched as User);
+    window.dispatchEvent(new Event('app-signed-in'));
     if (userData.role !== 'staff') {
       try { localStorage.setItem('staffManagementUser', JSON.stringify(enriched)); } catch { /* ignore */ }
     }
