@@ -2,6 +2,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { findAppUserForAuth } from "../_shared/caller.ts";
 import { dispatchWebhook } from "../_shared/webhooks.ts";
+import { webhookSubject } from "../_shared/accessRules.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,14 +12,6 @@ const corsHeaders = {
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-
-const ALLOWED = new Set([
-  "payroll.run.generated",
-  "payroll.run.approved",
-  "compliance.export.generated",
-  "payslip.issued",
-  "test.ping",
-]);
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -50,8 +43,25 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => ({}));
   const event = String(body?.event || "");
-  if (!ALLOWED.has(event)) return json({ error: "Unsupported event" }, 400);
-  const payload = (body?.payload && typeof body.payload === "object") ? body.payload : {};
+  // The browser only names a stored record; the details sent out are read
+  // from the database, so nobody can push invented or private text to a webhook.
+  const subject = webhookSubject(event, body?.payload, caller.role);
+  if ("error" in subject) return json({ error: subject.error }, subject.status);
+  if (!caller.tenant_id) return json({ error: "Unauthorized" }, 401);
+  let payload: Record<string, unknown> = { message: "Test event" };
+  if (subject.kind === "run") {
+    const { data: run } = await admin.from("payroll_runs")
+      .select("id, month, year, status, headcount, total_net")
+      .eq("id", subject.id).eq("tenant_id", caller.tenant_id).maybeSingle();
+    if (!run || (subject.approved && !["Approved", "Locked"].includes(run.status))) return json({ error: "Unknown record" }, 404);
+    payload = { run_id: run.id, month: run.month, year: run.year, status: run.status, headcount: run.headcount, total_net: run.total_net };
+  } else if (subject.kind === "payslip") {
+    const { data: link } = await admin.from("payslip_links")
+      .select("id, staff_id, month, year, expires_at, revoked_at")
+      .eq("id", subject.id).eq("tenant_id", caller.tenant_id).maybeSingle();
+    if (!link || link.revoked_at) return json({ error: "Unknown record" }, 404);
+    payload = { payslip_link_id: link.id, staff_id: link.staff_id, month: link.month, year: link.year, expires_at: link.expires_at };
+  }
 
   try {
     const results = await dispatchWebhook(admin, caller.tenant_id, event, payload);

@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { findAppUserForAuth } from "../_shared/caller.ts";
 import webPush from "npm:web-push@3.6.7";
 import { fcmSendTo } from "../_shared/fcm.ts";
+import { canNotifyRecipient } from "../_shared/accessRules.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -92,13 +93,13 @@ Deno.serve(async (req) => {
     if (bearer) {
       const { data: { user } } = await admin.auth.getUser(bearer);
       if (user) {
-        caller = await findAppUserForAuth(admin, user, "id, role, tenant_id, is_active");
+        caller = await findAppUserForAuth(admin, user, "id, role, tenant_id, is_active, location, floor");
       }
     } else if (legacyToken) {
       const { data: session } = await admin.from("app_sessions").select("user_id, expires_at, is_valid")
         .eq("token", legacyToken).eq("is_valid", true).maybeSingle();
       if (session && new Date(session.expires_at).getTime() > Date.now()) {
-        const { data } = await admin.from("app_users").select("id, role, tenant_id, is_active")
+        const { data } = await admin.from("app_users").select("id, role, tenant_id, is_active, location, floor")
           .eq("id", session.user_id).maybeSingle();
         caller = data;
       }
@@ -120,12 +121,12 @@ Deno.serve(async (req) => {
       return json({ error: "Missing recipient (staffId or userId required)" }, 400);
     }
 
-    if (staffId) {
-      const { data: recipient } = await admin.from("staff").select("id, tenant_id").eq("id", staffId).maybeSingle();
-      if (!recipient || recipient.tenant_id !== caller.tenant_id) return json({ error: "Recipient not found" }, 404);
-    } else if (userId) {
-      const { data: recipient } = await admin.from("app_users").select("id, tenant_id").eq("id", userId).maybeSingle();
-      if (!recipient || recipient.tenant_id !== caller.tenant_id) return json({ error: "Recipient not found" }, 404);
+    // Same company, and for managers/supervisors the same branch (and floor).
+    const { data: recipient } = staffId
+      ? await admin.from("staff").select("id, tenant_id, location, floor").eq("id", staffId).maybeSingle()
+      : await admin.from("app_users").select("id, tenant_id, location, floor").eq("id", userId).maybeSingle();
+    if (!recipient || !caller.tenant_id || recipient.tenant_id !== caller.tenant_id || !canNotifyRecipient(caller, recipient)) {
+      return json({ error: "Recipient not found" }, 404);
     }
 
     const fcmCount = await fcmSendTo(admin, caller.tenant_id, [{ staffId: staffId || null, appUserId: staffId ? null : userId }], {

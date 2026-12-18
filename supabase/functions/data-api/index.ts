@@ -10,6 +10,7 @@
 //
 // op ∈ 'select' | 'insert' | 'update' | 'upsert' | 'delete'
 
+import { tenantAccessAllowed, upsertHitsOtherTenant } from "../_shared/accessRules.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleSelfPunch } from "./selfPunch.ts";
 import { isPastLocked, LIMITED_ATTENDANCE_ROLES } from "../_shared/attendanceEditWindow.ts";
@@ -424,6 +425,15 @@ Deno.serve(async (req) => {
     }
 
     const role = (user.role as Role) ?? "staff";
+
+    // A suspended company's records are closed, even to sessions issued earlier.
+    if (user.tenant_id && role !== "super_admin") {
+      const { data: tenantRow } = await admin.from("tenants").select("status").eq("id", user.tenant_id).maybeSingle();
+      if (!tenantAccessAllowed(tenantRow?.status, body.table, body.op)) {
+        return new Response(JSON.stringify({ error: "This client account is suspended. Contact your provider." }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
 
     // ── Attendance QR codes: signed and verified server-side only ─────────────
     // ── Staff phone punch: time, order and identity decided on the server ──────
@@ -1072,6 +1082,16 @@ Deno.serve(async (req) => {
       case "upsert": {
         const rows = Array.isArray(body.values) ? body.values : [body.values ?? {}];
         forceScope(rows as any);
+        // The chosen id / unique key must not belong to another company's row.
+        if (tenantId) {
+          let foreign = true;
+          try { foreign = await upsertHitsOtherTenant(admin, body.table, tenantCol, tenantId, rows as any, body.onConflict); }
+          catch { throw new ClientError("Invalid conflict target"); }
+          if (foreign) {
+            return new Response(JSON.stringify({ error: "This record belongs to another client and cannot be changed." }),
+              { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          }
+        }
         query = query.upsert(rows, body.onConflict ? { onConflict: body.onConflict } : undefined).select();
         break;
       }

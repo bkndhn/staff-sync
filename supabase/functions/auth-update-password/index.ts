@@ -12,7 +12,8 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 // Validate session token - returns session info if valid
 async function validateSession(
   req: Request,
-  supabase: ReturnType<typeof createClient>
+  // deno-lint-ignore no-explicit-any
+  supabase: any
 ): Promise<{ valid: boolean; userId?: string; role?: string; error?: string }> {
   const legacyToken = req.headers.get("x-session-token");
   const authHeader = req.headers.get("authorization");
@@ -29,8 +30,9 @@ async function validateSession(
     if (authErr || !authUser) return { valid: false, error: 'Invalid JWT' };
 
     // Find the app_user role and id
-    const uRow = await findAppUserForAuth(supabase, authUser, "id, role");
+    const uRow = await findAppUserForAuth(supabase, authUser, "id, role, is_active");
 
+    if (uRow && !uRow.is_active) return { valid: false, error: 'Account is deactivated' };
     if (uRow) return { valid: true, userId: uRow.id, role: uRow.role };
     return { valid: false, error: 'User not found in app_users' };
   }
@@ -49,7 +51,13 @@ async function validateSession(
   if (error || !session) return { valid: false, error: 'Invalid or expired session' };
   if (new Date(session.expires_at) < new Date()) return { valid: false, error: 'Session expired' };
 
-  return { valid: true, userId: session.user_id, role: session.role };
+  // Never trust the role cached in the session: a demoted or deactivated user
+  // must lose admin powers immediately, so read the current role every time.
+  const { data: current } = await supabase
+    .from('app_users').select('role, is_active').eq('id', session.user_id).maybeSingle();
+  if (!current || !current.is_active) return { valid: false, error: 'Account is not active' };
+
+  return { valid: true, userId: session.user_id, role: current.role as string };
 }
 
 function hasPasswordComplexity(password: string): boolean {

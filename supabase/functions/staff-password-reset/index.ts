@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
 
       const formattedDoj = `${doj.slice(4, 8)}-${doj.slice(2, 4)}-${doj.slice(0, 2)}`;
       const { data: staff } = await admin.from("staff")
-        .select("id, is_active")
+        .select("id, is_active, reset_request_expires_at")
         .eq("tenant_id", tenant.id)
         .eq("contact_number", contactNumber)
         .eq("joined_date", formattedDoj)
@@ -89,7 +89,13 @@ Deno.serve(async (req) => {
       const code = randomCode();
       // Same response whether or not the details matched, so the form cannot be
       // used to discover who works where.
-      if (staff?.is_active) {
+      // A request that is still open (waiting or approved) is never replaced:
+      // otherwise anyone who knows the phone number and joining date could
+      // keep cancelling the real employee's reset. A manager entering a
+      // non-matching code cancels it, after which a new request can start.
+      const stillOpen = !!staff?.reset_request_expires_at &&
+        new Date(staff.reset_request_expires_at).getTime() > Date.now();
+      if (staff?.is_active && !stillOpen) {
         await admin.from("staff").update({
           ...clearRequest,
           reset_request_hash: await sha256(requestToken),
